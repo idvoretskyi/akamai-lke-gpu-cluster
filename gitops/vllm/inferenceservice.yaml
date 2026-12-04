@@ -51,6 +51,13 @@ spec:
         - unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS
         - --alias
         - qwen4-35b-a3b
+        # The 20.5 GB GGUF part is bigger than the 20 GB card once the KV cache
+        # and CUDA buffers are added: keep the experts of the first 12 layers
+        # on the CPU (mmap'd) and use a 32k context (overrides the runtime's -c).
+        - --n-cpu-moe
+        - "12"
+        - -c
+        - "32768"
       env:
         - name: HF_HOME
           value: /root/.cache/huggingface
