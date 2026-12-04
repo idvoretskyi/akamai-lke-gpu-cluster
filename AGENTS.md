@@ -25,7 +25,7 @@ and `gitops/` are the source of truth.
   `.markdownlint.json`).
 - Live cluster, from the repo root: `scripts/status.sh` (health),
   `scripts/chat.sh "prompt"` (model smoke test), `scripts/ui.sh argocd|grafana|prometheus|model`.
-- `scripts/gpu-test.sh` only schedules when no LLMInferenceService holds the GPU
+- `scripts/gpu-test.sh` only schedules when no InferenceService holds the GPU
   (see below; README "Scheduling" says how to free it).
 - There are no Makefiles. Keep it that way: a task is a short bash script in
   `scripts/` (with `set -euo pipefail`, shellcheck-clean) or part of OpenTofu.
@@ -42,8 +42,8 @@ and `gitops/` are the source of truth.
   `~/.kube/config` (requires `kubectl` on PATH). Set `merge_kubeconfig = false`
   to skip (CI / externally managed kubeconfig).
 - `tofu apply` does **not** wait for the model. Argo CD syncs the
-  LLMInferenceService afterwards; its first start pulls the ~7 GB vLLM image and
-  ~9 GB of weights (~10 min). Check with `kubectl get llmisvc -n vllm`.
+  InferenceService afterwards; its first start pulls the llama.cpp image and
+  ~32 GB of GGUF from Hugging Face (can take hours). Check with `kubectl get isvc -n vllm`.
 - Argo CD syncs `gitops_path` from `gitops_repo_url` at
   `gitops_target_revision` (default `main`), anonymously. Changes to `gitops/`
   only reach the cluster once pushed; to test a branch, set
@@ -73,10 +73,10 @@ and `gitops/` are the source of truth.
   workloads are pinned via `nodepool.lke/role=system` in `tofu/values/`. GPU workloads must add the matching toleration,
   a `nodepool.lke/role: gpu` selector and an `nvidia.com/gpu` limit.
 - One GPU, whole-card by default: HAMi (`values/hami.yaml`, `deviceSplitCount: 1`)
-  advertises the card once, so the LLMInferenceService takes all of it and any
-  other `nvidia.com/gpu` pod is rejected at admission (`UnexpectedAdmissionError`). Its `rolloutStrategy` is
-  `maxSurge: 0` because a surge pod would need a second GPU; keep that when
-  editing `gitops/vllm/llminferenceservice.yaml`.
+  advertises the card once, so the InferenceService takes all of it and any
+  other `nvidia.com/gpu` pod is rejected at admission (`UnexpectedAdmissionError`). Its `deploymentStrategy` is
+  `Recreate` because a surge pod would need a second GPU; keep that when
+  editing `gitops/vllm/inferenceservice.yaml`.
 - HAMi's admission webhook sets `schedulerName: hami-scheduler` on every pod
   that requests `nvidia.com/gpu` and its cert comes from cert-manager, so HAMi
   `depends_on` cert-manager. Its device plugin only runs on `nodepool.lke/role=gpu`.
@@ -86,7 +86,13 @@ and `gitops/` are the source of truth.
 - The `kserve` namespace is labelled `control-plane`; KServe's webhooks skip it,
   so InferenceServices and LLMInferenceServices must never go there. The model namespace is
   `local.model_namespace` (`vllm`), not a variable.
-- The model is a KServe `LLMInferenceService` (v1alpha2, llm-d): the controller
+- The model is a KServe `InferenceService` (Standard mode) on the custom
+  `ClusterServingRuntime` `kserve-llamacpp-cuda` (llama-server CUDA; chart
+  `tofu/charts/kserve-runtimes`, installed by `helm_release.kserve_runtimes`).
+  Weights are pulled with `-hf` into a `hostPath` on the GPU node (lost on node
+  replacement); its n-gram table is mmap'd (16 GB host RAM, 12Gi pod limit).
+  The route is host-based: `<name>-<namespace>.kserve.local`.
+- The unused `LLMInferenceService` path (v1alpha2, llm-d) is kept installed: the controller
   runs upstream vLLM from the `ghcr.io/llm-d/llm-d-cuda` image that KServe's
   `LLMInferenceServiceConfig` presets pin, so no runtime or image is set here.
   vLLM flags go in the `VLLM_ADDITIONAL_ARGS` env var. Its CRDs and controller
@@ -105,7 +111,7 @@ and `gitops/` are the source of truth.
   finalizers, so `terraform_data.llmisvc_config_guard` strips them on destroy
   (`scripts/strip-llmisvc-finalizers.sh`).
 - The model weights are read from an Object Storage bucket (`s3://` in
-  `gitops/vllm/llminferenceservice.yaml`), created outside OpenTofu so
+  `gitops/vllm/inferenceservice.yaml` if an `s3://` storageUri is used), created outside OpenTofu so
   `tofu destroy` keeps them. OpenTofu owns the `vllm` namespace and the Secret
   `model-s3` (KServe's `serving.kserve.io/s3-*` annotations); the pod uses the
   ServiceAccount `model` from `gitops/vllm/`. Keys live in the git-ignored

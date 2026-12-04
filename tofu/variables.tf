@@ -44,7 +44,7 @@ variable "merge_kubeconfig" {
 # Both pools are fixed-size (no autoscaling), so cost is predictable.
 
 variable "gpu_node_type" {
-  description = "Instance type of the GPU node. The default is the cheapest Linode GPU: NVIDIA RTX 4000 Ada x1 Small, 20 GB (~$0.52/hr)."
+  description = "Instance type of the GPU node. The default is the cheapest Linode GPU: NVIDIA RTX 4000 Ada x1 Small, 20 GB vRAM, 16 GB host RAM (~$0.52/hr). Qwen4-35B-A3B fits by mmap-ing its n-gram table from the local SSD."
   type        = string
   default     = "g2-gpu-rtx4000a1-s"
   # List GPU plans: linode-cli linodes types --json | jq '.[] | select(.class=="gpu")'
@@ -126,7 +126,7 @@ variable "gitops_target_revision" {
 # ─── Storage ──────────────────────────────────────────────────────────────────
 
 variable "model_s3_access_key" {
-  description = "Access key of a read-only Object Storage key for the bucket that holds the model weights (gitops/vllm/llminferenceservice.yaml, model.uri s3://...). Leave empty to skip the Secret, e.g. when model.uri is hf://."
+  description = "Access key of a read-only Object Storage key for the bucket that holds the model weights (optional: only for an s3:// storageUri, e.g. a private model mirror). Leave empty to skip the Secret; the default model is pulled from Hugging Face."
   type        = string
   default     = ""
   sensitive   = true

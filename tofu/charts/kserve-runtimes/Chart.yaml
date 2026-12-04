@@ -1,0 +1,5 @@
+apiVersion: v2
+name: kserve-runtimes
+description: Custom KServe ClusterServingRuntimes (llama.cpp CUDA), managed by OpenTofu
+type: application
+version: 0.1.0

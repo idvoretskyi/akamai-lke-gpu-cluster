@@ -1,0 +1,89 @@
+# Qwen4-35B-A3B served by llama-server (llama.cpp CUDA) through the custom
+# ClusterServingRuntime kserve-llamacpp-cuda (tofu/charts/kserve-runtimes).
+# Synced by the Argo CD Application "vllm" (see helm_release.applications in
+# tofu/platform.tf).
+#
+# Fit on g2-gpu-rtx4000a1-s (20 GB vRAM, 16 GB host RAM): the UD-IQ4_XS GGUF
+# weights sit in vRAM; the ~11.5 GB n-gram table stays off the GPU and is
+# mmap'd from the node's local SSD (hostPath below), paged by the Linux page
+# cache. Weights are re-downloaded when the GPU node is replaced.
+#
+# Metrics: podmonitor.yaml. Reachable through the Gateway at /<namespace>/<name>/v1/...
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: qwen4-35b-a3b
+  annotations:
+    serving.kserve.io/deploymentMode: Standard
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    # One GPU: the old pod must go before the new one starts.
+    deploymentStrategy:
+      type: Recreate
+    labels:
+      app.kubernetes.io/name: qwen4-35b-a3b
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: /metrics
+      prometheus.io/port: "8080"
+    serviceAccountName: model
+    nodeSelector:
+      nodepool.lke/role: gpu
+    tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+    volumes:
+      - name: model-cache
+        hostPath:
+          path: /var/lib/model-cache
+          type: DirectoryOrCreate
+    model:
+      modelFormat:
+        name: gguf
+      runtime: kserve-llamacpp-cuda
+      # Appended to the runtime's default args. UD-Q3_K_XL is the alternative
+      # if a larger context window is needed (smaller weights, more KV cache).
+      args:
+        - -hf
+        - unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS
+        - --alias
+        - qwen4-35b-a3b
+        # The 20.5 GB GGUF part is bigger than the 20 GB card once the KV cache
+        # and CUDA buffers are added: keep the experts of the first 12 layers
+        # on the CPU (mmap'd) and use a 32k context (overrides the runtime's -c).
+        - --n-cpu-moe
+        - "12"
+        - -c
+        - "32768"
+      env:
+        - name: HF_HOME
+          value: /root/.cache/huggingface
+      volumeMounts:
+        - name: model-cache
+          mountPath: /root/.cache/huggingface
+      resources:
+        requests:
+          cpu: "2"
+          memory: 4Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "3"
+          memory: 12Gi
+          nvidia.com/gpu: "1"
+      # First start downloads ~32 GB (20.5 GB weights + 11.5 GB n-gram table) from
+      # Hugging Face, which can be slow (a few MB/s): allow 4 hours.
+      startupProbe:
+        httpGet:
+          path: /health
+          port: 8080
+        periodSeconds: 15
+        failureThreshold: 960
+      readinessProbe:
+        httpGet:
+          path: /health
+          port: 8080
+        periodSeconds: 10
+        failureThreshold: 3

@@ -1,0 +1,4 @@
+# Defaults; platform.tf passes nothing else.
+image: ghcr.io/ggml-org/llama.cpp:server-cuda
+cacheDir: /root/.cache/huggingface
+context: 65536
