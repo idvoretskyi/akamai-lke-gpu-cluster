@@ -66,13 +66,14 @@ spec:
           cpu: "3"
           memory: 12Gi
           nvidia.com/gpu: "1"
-      # First start downloads ~19 GB and loads it: allow 40 minutes.
+      # First start downloads ~32 GB (20.5 GB weights + 11.5 GB n-gram table) from
+      # Hugging Face, which can be slow (a few MB/s): allow 4 hours.
       startupProbe:
         httpGet:
           path: /health
           port: 8080
-        periodSeconds: 10
-        failureThreshold: 240
+        periodSeconds: 15
+        failureThreshold: 960
       readinessProbe:
         httpGet:
           path: /health
