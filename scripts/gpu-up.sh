@@ -55,8 +55,10 @@ has_pods() {
 gpu_advertised() {
   local request_timeout
   request_timeout="$(poll_request_timeout)" || return 1
-  k get nodes -l nodepool.lke/role=gpu --request-timeout="$request_timeout" \
-    -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}' | grep -q '[1-9]'
+  local gpus
+  gpus="$(k get nodes -l nodepool.lke/role=gpu --request-timeout="$request_timeout" \
+    -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}')" || return 1
+  grep -q '[1-9]' <<<"$gpus"
 }
 
 # Not the InferenceService: its Ready condition stays True while the pod is Pending.
