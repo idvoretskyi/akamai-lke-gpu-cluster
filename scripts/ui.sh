@@ -46,8 +46,8 @@ case "${1:-}" in
       echo "No Envoy service for the model Gateway. Is the cluster up? (scripts/status.sh)" >&2
       exit 1
     fi
-    echo "base URL: http://localhost:8080/vllm/qwen3/v1   (the Gateway routes on /<namespace>/<name>)"
-    echo "model:    qwen3   (any API key)"
+    echo "base URL: http://localhost:8080/v1   (send header Host: qwen4-35b-a3b-vllm.kserve.local)"
+    echo "model:    qwen4-35b-a3b   (any API key)"
     ;;
   *)
     echo "usage: $0 argocd|grafana|prometheus|model" >&2

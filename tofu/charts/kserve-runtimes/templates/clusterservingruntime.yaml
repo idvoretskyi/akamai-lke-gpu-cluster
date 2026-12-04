@@ -1,0 +1,50 @@
+# llama-server (llama.cpp, CUDA build) as a KServe runtime for GGUF models.
+# No --mlock: the GGUF is mmap'd and the page cache handles it on a 16 GB host.
+# --load-mode mmap, --lazy-mode on and -ot per_layer_token_embd=CPU keep the
+# large per-layer token embedding (n-gram) table in host RAM, off the GPU.
+apiVersion: serving.kserve.io/v1alpha1
+kind: ClusterServingRuntime
+metadata:
+  name: kserve-llamacpp-cuda
+spec:
+  supportedModelFormats:
+    - name: gguf
+      autoSelect: true
+  protocolVersions:
+    - v2
+  containers:
+    - name: kserve-container
+      image: {{ .Values.image | quote }}
+      args:
+        - --host
+        - 0.0.0.0
+        - --port
+        - "8080"
+        - -ngl
+        - "99"
+        - -fa
+        - "on"
+        - --cache-type-k
+        - q8_0
+        - --cache-type-v
+        - q8_0
+        - -c
+        - {{ .Values.context | quote }}
+        - -np
+        - "1"
+        - --metrics
+        - --no-ui
+        - --load-mode
+        - mmap
+        - --lazy-mode
+        - "on"
+        - -ot
+        - per_layer_token_embd=CPU
+      env:
+        - name: HF_HOME
+          value: {{ .Values.cacheDir | quote }}
+        - name: LLAMA_CACHE
+          value: {{ .Values.cacheDir | quote }}
+      ports:
+        - containerPort: 8080
+          protocol: TCP

@@ -8,5 +8,5 @@ kind: Kustomization
 
 resources:
   - serviceaccount.yaml
-  - llminferenceservice.yaml
+  - inferenceservice.yaml
   - podmonitor.yaml

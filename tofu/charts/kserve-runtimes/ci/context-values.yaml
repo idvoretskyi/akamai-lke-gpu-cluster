@@ -1,0 +1,4 @@
+# Rendered by CI (helm lint/template) with a non-default context size.
+image: ghcr.io/ggml-org/llama.cpp:server-cuda
+cacheDir: /root/.cache/huggingface
+context: 32768

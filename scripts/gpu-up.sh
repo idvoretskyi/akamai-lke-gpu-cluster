@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Add the GPU pool back and wait for the model pod to be Ready. Measured on
-# de-fra-2: ~1.5 min for the apply, ~4 min for the node, ~4 min for the vLLM
-# image, ~1 min for the weights from Object Storage, ~2 min for vLLM to start.
+# de-fra-2: ~1.5 min for the apply, ~4 min for the node, ~4 min for the
+# llama.cpp image, ~10 min for the GGUF from Hugging Face, ~2 min to load it.
 #
 # Usage: scripts/gpu-up.sh [timeout, default 30m]
 set -euo pipefail
@@ -59,7 +59,7 @@ gpu_advertised() {
     -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}' | grep -q '[1-9]'
 }
 
-# Not the LLMInferenceService: its Ready condition stays True while the pod is Pending.
+# Not the InferenceService: its Ready condition stays True while the pod is Pending.
 wait_for "a model pod in namespace vllm" has_pods
 
 # HAMi's scheduler rejects the model pod until the GPU node's device plugin has
