@@ -65,10 +65,12 @@ the model is a Git commit, not a `tofu apply`.
   n-gram table (GGUF part 2) is memory-mapped from the node's local SSD
   (`hostPath` `/var/lib/model-cache`, mounted at `/root/.cache/huggingface`,
   also `HF_HOME`) and paged in by the Linux page cache, so the pod needs only
-  4Gi requested / 12Gi limit. The context is `-c 65536` with q8_0 KV cache; if
-  you need more room, use `UD-Q3_K_XL` or lower `-c` (runtime chart value
-  `context`). The first start downloads ~32 GB from Hugging Face and can take
-  well over an hour; the cache survives pod restarts, but is lost when the GPU
+  4Gi requested / 12Gi limit. The 20.5 GB GGUF part is larger than the card
+  once KV cache and CUDA buffers are added (the runtime default `-c 65536`
+  runs out of memory), so the InferenceService adds `--n-cpu-moe 12` (experts
+  of 12 layers stay on the CPU) and `-c 32768`; verified working on this node.
+  For a larger context use `UD-Q3_K_XL`. The first start downloads ~32 GB from Hugging Face and can take
+  well over an hour when Hugging Face throttles (a single stream was ~2 MB/s; parallel ranged `curl`s inside the pod were far faster); the cache survives pod restarts, but is lost when the GPU
   node is replaced (`gpu-down.sh`/`gpu-up.sh`, `tofu destroy`).
 - **GPU layer.** HAMi advertises the card and schedules GPU pods. It runs with
   `deviceSplitCount: 1` (whole card); raise it to share the GPU.
