@@ -7,43 +7,28 @@ edit` changes are reverted: change things here and push.
 
 | File | What |
 |---|---|
-| `llminferenceservice.yaml` | KServe `LLMInferenceService` `qwen3`: vLLM in the llm-d image on the GPU pool |
+| `inferenceservice.yaml` | KServe `InferenceService` `qwen4-35b-a3b` (Standard mode) using the `kserve-llamacpp-cuda` runtime on the GPU pool |
 | `serviceaccount.yaml` | ServiceAccount `model`, referencing the S3 credentials Secret |
-| `podmonitor.yaml` | Prometheus `PodMonitor` scraping vLLM metrics |
+| `podmonitor.yaml` | Prometheus `PodMonitor` scraping llama-server metrics |
 | `kustomization.yaml` | Kustomize entry point Argo CD renders |
 
-## The LLMInferenceService
+## The InferenceService
 
-- `model.uri: s3://idv-lke-model-weights/Qwen3-8B-FP8`: KServe's storage
-  initializer downloads the weights from Object Storage into the pod before
-  vLLM starts, with the Secret `model-s3` through the ServiceAccount `model`
-  (see the top-level README, "Model weights in Object Storage"). `hf://`
-  also works.
-- `model.name: qwen3`: the name used in OpenAI requests (`"model": "qwen3"`).
-  The API is served at `/vllm/qwen3/v1/...` on the Gateway.
-- `VLLM_ADDITIONAL_ARGS`: extra `vllm serve` flags. `--max-model-len=32768`
-  and `--gpu-memory-utilization=0.90`: vLLM takes 90%
-  of the 20 GB card; the FP8 weights use ~9 GB and the KV cache the rest.
-- `replicas: 1`, `rolloutStrategy` (`maxSurge: 0`, `maxUnavailable: 1`): one
-  GPU, so no scale-out and no surge pod (it could never get a GPU while the
-  old one holds it).
-- `router.route: {}` without `scheduler`: one replica needs no llm-d
-  endpoint picker. Add `scheduler: {}` when there are several GPUs.
+- `runtime: kserve-llamacpp-cuda`, `modelFormat: gguf`: the runtime (chart
+  `tofu/charts/kserve-runtimes`) holds the image and default `llama-server` args.
+- `-hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS`: llama-server downloads the GGUF
+  into `HF_HOME` (the `hostPath` `/var/lib/model-cache` on the GPU node, so it
+  survives pod restarts). `UD-Q3_K_XL` is the alternative for larger contexts.
+- Memory 4Gi/12Gi: the n-gram table is mmap'd and lives in the page cache.
+- Probes on `/health` :8080, with a 4 hour startup budget for the download.
+- `deploymentMode: Standard`, `Recreate` strategy, one replica: one GPU.
+- The API is served at `/v1/...` with Host `qwen4-35b-a3b-vllm.kserve.local`.
 - `nodeSelector` + toleration: lands on the tainted GPU pool.
 
 ## Swapping the model
 
-Edit `model.uri` and `VLLM_ADDITIONAL_ARGS`, commit, push. Models that fit one RTX 4000 Ada
-(20 GB) with vLLM:
-
-| Model | Weights | Notes |
-|---|---|---|
-| `Qwen/Qwen3-8B-FP8` | ~9 GB | default, 32k context |
-| `Qwen/Qwen3-4B-FP8` | ~5 GB | fastest startup |
-| `Qwen/Qwen3-14B-FP8` | ~16 GB | set `--max-model-len=8192` |
-| `mistralai/Ministral-8B-Instruct-2410` | ~16 GB (BF16) | set `--max-model-len=8192` |
-
-BF16 models above ~9B parameters (e.g. `Qwen/Qwen3.5-9B`, ~19 GB) do not fit.
+Change the `-hf` argument, commit, push. For a vLLM model, add an
+`LLMInferenceService` instead (the `kserve-llmisvc-*` charts are still installed).
 
 ## Gated models
 

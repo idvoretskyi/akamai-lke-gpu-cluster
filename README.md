@@ -6,7 +6,7 @@
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-v1.36-326CE5?logo=kubernetes&logoColor=white)](https://kubernetes.io)
 
 A baseline for serving LLMs on Akamai (Linode) Kubernetes Engine with
-[KServe](https://kserve.github.io/website/) and [vLLM](https://docs.vllm.ai/):
+[KServe](https://kserve.github.io/website/) and [llama.cpp](https://github.com/ggml-org/llama.cpp):
 one LKE cluster on the cheapest single-GPU plan (NVIDIA RTX 4000 Ada, 20 GB),
 the platform installed by OpenTofu, and the model itself delivered by
 [Argo CD](https://argo-cd.readthedocs.io/) from this repository. Everything is
@@ -19,10 +19,10 @@ are done.
                        ┌──────────────────────── LKE cluster ────────────────────────┐
  you ── kubectl ──────►│ system pool (g6-standard-4)          GPU pool (RTX 4000 Ada) │
    port-forward        │                                      taint nvidia.com/gpu    │
-                       │  Envoy Gateway ── Gateway ─HTTPRoute─► LLMInferenceService  │
-                       │  (Gateway API)   kserve-ingress-       "qwen3"               │
-                       │                  gateway               llm-d image = vLLM,   │
-                       │                                         Qwen3-8B-FP8         │
+                       │  Envoy Gateway ── Gateway ─HTTPRoute─► InferenceService    │
+                       │  (Gateway API)   kserve-ingress-       "qwen4-35b-a3b"       │
+                       │                  gateway               llama-server (CUDA),  │
+                       │                                         Qwen4 UD-IQ4_XS GGUF │
                        │  KServe controllers (Standard mode) ─► Deployment/Service    │
                        │  cert-manager (KServe + HAMi webhook TLS)                    │
                        │  Argo CD ◄── gitops/vllm in Git                              │
@@ -37,8 +37,8 @@ are done.
 | GPU | [HAMi](https://project-hami.io/) (device plugin, scheduler, GPU metrics) | CNCF sandbox | OpenTofu |
 | Ingress | [Envoy Gateway](https://gateway.envoyproxy.io/) + Gateway API | CNCF (Envoy) / Kubernetes SIG | OpenTofu |
 | Serving | [KServe](https://kserve.github.io/website/) Standard mode (`InferenceService` and `LLMInferenceService`) + [cert-manager](https://cert-manager.io/) | CNCF incubating / graduated | OpenTofu |
-| Inference engine | [vLLM](https://docs.vllm.ai/) (PyTorch-based) in the [llm-d](https://llm-d.ai/) image that KServe's `LLMInferenceService` runs | PyTorch Foundation (LF) / CNCF sandbox (llm-d) | KServe |
-| Model | `LLMInferenceService` serving `Qwen/Qwen3-8B-FP8` | | **Argo CD** (`gitops/vllm`) |
+| Inference engine | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` (CUDA) via the custom `ClusterServingRuntime` `kserve-llamacpp-cuda` ([`tofu/charts/kserve-runtimes`](tofu/charts/kserve-runtimes/)) | ggml-org | KServe |
+| Model | `InferenceService` `qwen4-35b-a3b` serving `unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS` | | **Argo CD** (`gitops/vllm`) |
 | GitOps | [Argo CD](https://argo-cd.readthedocs.io/) | CNCF graduated | OpenTofu |
 | Observability | [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts), [Metrics Server](https://github.com/kubernetes-sigs/metrics-server) | CNCF / Kubernetes SIG | OpenTofu |
 
@@ -52,20 +52,38 @@ the model is a Git commit, not a `tofu apply`.
   `LLMInferenceService` becomes a plain Deployment and Service, plus an
   `HTTPRoute` on the shared `kserve-ingress-gateway`. This is KServe's
   recommended mode for generative workloads.
-- **vLLM with llm-d.** The model is a KServe `LLMInferenceService`: the
-  controller runs upstream vLLM from the llm-d CUDA image and exposes an
-  OpenAI-compatible API at `/<namespace>/<name>/v1` on the Gateway. With more
-  GPUs, adding `router.scheduler` enables llm-d's endpoint picker (load- and
-  prefix-cache-aware routing). `InferenceService` still works too.
+- **llama-server instead of vLLM.** On one 20 GB RTX 4000 Ada, GGUF quantisation
+  (`UD-IQ4_XS`) is what lets a 35B-A3B model run at all, and llama.cpp can keep
+  the large per-layer token embedding (n-gram) table in host RAM
+  (`-ot per_layer_token_embd=CPU`, `--load-mode mmap`, `--lazy-mode on`, no
+  `--mlock`), which vLLM cannot. vLLM FP8 is the better choice when scaling to
+  2x+ RTX 4000 Ada or an RTX PRO 6000. The `kserve-llmisvc-*` charts stay
+  installed (unused), so switching back to an `LLMInferenceService` is a
+  change in `gitops/vllm/` only.
+- **How Qwen4 fits `g2-gpu-rtx4000a1-s`** (20 GB vRAM, 16 GB host RAM). The
+  active weights (~20 GB GGUF part 1) are offloaded with `-ngl 99`; the ~11.5 GB
+  n-gram table (GGUF part 2) is memory-mapped from the node's local SSD
+  (`hostPath` `/var/lib/model-cache`, mounted at `/root/.cache/huggingface`,
+  also `HF_HOME`) and paged in by the Linux page cache, so the pod needs only
+  4Gi requested / 12Gi limit. The context is `-c 65536` with q8_0 KV cache; if
+  you need more room, use `UD-Q3_K_XL` or lower `-c` (runtime chart value
+  `context`). The first start downloads ~32 GB from Hugging Face and can take
+  well over an hour; the cache survives pod restarts, but is lost when the GPU
+  node is replaced (`gpu-down.sh`/`gpu-up.sh`, `tofu destroy`).
 - **GPU layer.** HAMi advertises the card and schedules GPU pods. It runs with
   `deviceSplitCount: 1` (whole card); raise it to share the GPU.
-- **The model.** `Qwen/Qwen3-8B-FP8`: ungated (no Hugging Face token), ~9 GB
-  of FP8 weights, which the Ada GPU runs natively. vLLM gets 90% of the 20 GB
-  card; what the weights leave over holds the KV cache for a 32k-token
-  context. One replica that is replaced rather than surged on rollout, since there is one GPU.
 - **Private by default.** The Envoy proxy behind the Gateway is a ClusterIP
-  service. Requests reach it through `kubectl port-forward` and pick the
-  model with the path (`/vllm/qwen3/v1/...`).
+  service. Requests reach it through `kubectl port-forward`; KServe routes on
+  the host `<name>-<namespace>.kserve.local`, so send that `Host` header:
+
+```bash
+kubectl port-forward -n envoy-gateway-system \
+  "$(kubectl get svc -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=kserve-ingress-gateway -o name)" 8080:80 &
+curl -s http://localhost:8080/v1/chat/completions \
+  -H 'Host: qwen4-35b-a3b-vllm.kserve.local' -H 'Content-Type: application/json' \
+  -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Hello"}]}'
+curl -s http://localhost:8080/metrics -H 'Host: qwen4-35b-a3b-vllm.kserve.local'
+```
 
 A measurement, not a promise (`de-fra-2`, 19 Oct 2026, KServe v0.21.0 with the
 llm-d CUDA image): a single stream decodes ~33 tokens/s (293 tokens in 8.8 s,
@@ -107,8 +125,8 @@ They are plain bash around `kubectl`, `curl` and `jq`; read them, they are short
 
 The endpoint is OpenAI-compatible. `chat.sh` opens a throwaway port-forward for
 one request; for your own client, keep one open with `scripts/ui.sh model` and
-use base URL `http://localhost:8080/vllm/qwen3/v1`, model `qwen3` and any API key
-(the Gateway routes on the path).
+use base URL `http://localhost:8080/v1` with header `Host: qwen4-35b-a3b-vllm.kserve.local`,
+model `qwen4-35b-a3b` and any API key.
 
 ## Changing the model (GitOps)
 
@@ -118,10 +136,8 @@ self-heal. To serve something else:
 
 1. Fork the repository and set `gitops_repo_url` to the fork (Argo CD reads it
    anonymously, so it must be public, or add repo credentials to Argo CD).
-2. Edit [`gitops/vllm/llminferenceservice.yaml`](gitops/vllm/llminferenceservice.yaml):
-   `model.uri: hf://<org>/<model>` and the `VLLM_ADDITIONAL_ARGS` env var. For the 20 GB card,
-   `Qwen/Qwen3-14B-FP8` (~16 GB of weights) also fits with
-   `--max-model-len=8192`.
+2. Edit [`gitops/vllm/inferenceservice.yaml`](gitops/vllm/inferenceservice.yaml):
+   the `-hf <org>/<repo>:<quant>` argument (any GGUF that fits the 20 GB card).
 3. Commit and push. Argo CD recreates the model pod with the new model
    (it polls Git about every 3 minutes; watch with `scripts/status.sh`).
 
@@ -136,13 +152,13 @@ branch first, set `gitops_target_revision` to the branch name.
 - The GPU pool always carries the taint
   `nvidia.com/gpu=present:NoSchedule`. GPU workloads need this toleration, a
   `nodepool.lke/role: gpu` selector and an `nvidia.com/gpu` limit, as the
-  LLMInferenceService does ([`gitops/vllm/llminferenceservice.yaml`](gitops/vllm/llminferenceservice.yaml)).
-- The LLMInferenceService holds the only GPU. Other GPU pods (such as
+  InferenceService does ([`gitops/vllm/inferenceservice.yaml`](gitops/vllm/inferenceservice.yaml)).
+- The InferenceService holds the only GPU. Other GPU pods (such as
   `scripts/gpu-test.sh`) fail to start ("requested number of devices unavailable") until it is removed or a second GPU node
   is added (`gpu_node_count = 2`). Scaling the model down does not work, because
   KServe and Argo CD put it back. To free the GPU, delete the Argo CD
   application (`kubectl delete application vllm -n argocd`, whose finalizer
-  removes the LLMInferenceService), run the test, then restore with
+  removes the InferenceService), run the test, then restore with
   `cd tofu && tofu apply -replace=helm_release.applications`: a plain `tofu
   apply` sees no change. Tested: the model is back in about 3 minutes.
 - LKE GPU nodes already ship the NVIDIA driver, container toolkit and an
@@ -205,8 +221,8 @@ scripts/gpu-up.sh     # gpu_enabled=true, waits for the model to be Ready
 ```
 
 The monitoring volumes use the `linode-block-storage` class, so `tofu
-destroy` deletes them too. Model weights live in the predictor pod's
-ephemeral storage and are downloaded again on each start, from the bucket below.
+destroy` deletes them too. Model weights live on the GPU node's local SSD (`hostPath`), so they
+survive pod restarts but not node replacement.
 
 ### Model weights in Object Storage
 
@@ -216,7 +232,7 @@ they load in about a minute and survive `tofu destroy`. The bucket is created
 once, outside OpenTofu, so destroying the cluster does not delete it. For your
 own deployment, replace `my-lke-model-weights-a1b2c3` below with a globally
 unique bucket name and set `spec.model.uri` in
-`gitops/vllm/llminferenceservice.yaml` to
+`gitops/vllm/inferenceservice.yaml` (as an `s3://` storageUri) to
 `s3://my-lke-model-weights-a1b2c3/Qwen3-8B-FP8`:
 
 ```bash
@@ -243,7 +259,7 @@ not start.
 
 To use Hugging Face instead (no bucket, no keys), in `gitops/vllm/` set
 `model.uri` back to `hf://Qwen/Qwen3-8B-FP8`, remove `serviceAccountName: model`
-from `llminferenceservice.yaml` and delete `serviceaccount.yaml` (and its entry
+from `inferenceservice.yaml` and delete `serviceaccount.yaml` (and its entry
 in `kustomization.yaml`), since the ServiceAccount references the missing
 Secret.
 
