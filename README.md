@@ -257,6 +257,7 @@ Upload the files from `unsloth/Qwen4-35B-A3B-GGUF` under a prefix such as
 `request_checksum_calculation="when_required"`).
 
 Then in `gitops/vllm/inferenceservice.yaml`:
+
 - set `spec.predictor.model.storageUri` to
   `s3://my-lke-model-weights-a1b2c3/Qwen4-35B-A3B-GGUF`
 - replace the `-hf ...` argument with `-m` and the GGUF file path under
