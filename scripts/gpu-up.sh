@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Add the GPU pool back and wait for the model pod to be Ready. Measured on
 # de-fra-2: ~1.5 min for the apply, ~4 min for the node, ~4 min for the
-# llama.cpp image, ~10 min for the GGUF from Hugging Face, ~2 min to load it.
+# llama.cpp image, ~60+ min for the GGUF from Hugging Face, ~2 min to load it.
 #
-# Usage: scripts/gpu-up.sh [timeout, default 30m]
+# Usage: scripts/gpu-up.sh [timeout, default 4h]
 set -euo pipefail
 
-timeout="${1:-30m}"
+timeout="${1:-4h}"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../tofu"
 vars_file=tofu.auto.tfvars

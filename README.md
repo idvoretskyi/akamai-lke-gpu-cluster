@@ -228,14 +228,14 @@ survive pod restarts but not node replacement.
 
 ### Model weights in Object Storage
 
-`model.uri` defaults to `s3://idv-lke-model-weights/Qwen3-8B-FP8`, a copy of the
-weights in an Object Storage bucket in the cluster's region (~$5/month), so
-they load in about a minute and survive `tofu destroy`. The bucket is created
-once, outside OpenTofu, so destroying the cluster does not delete it. For your
-own deployment, replace `my-lke-model-weights-a1b2c3` below with a globally
-unique bucket name and set `spec.model.uri` in
-`gitops/vllm/inferenceservice.yaml` (as an `s3://` storageUri) to
-`s3://my-lke-model-weights-a1b2c3/Qwen3-8B-FP8`:
+By default, the model downloads from Hugging Face (`-hf
+unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS` in
+`gitops/vllm/inferenceservice.yaml`), so no Object Storage bucket or S3 keys
+are required.
+
+To mirror the GGUF in Object Storage, create a bucket and read/write + read-only
+keys once (outside OpenTofu). Replace `my-lke-model-weights-a1b2c3` below with
+a globally unique bucket name:
 
 ```bash
 # Replace the example bucket name with a globally unique name.
@@ -251,19 +251,22 @@ linode-cli object-storage keys-create --label weights-ro \
   --bucket_access.permissions read_only    # for the cluster
 ```
 
-Upload the files of `Qwen/Qwen3-8B-FP8` under the prefix `Qwen3-8B-FP8/` with
-any S3 client (endpoint `https://de-fra-1.linodeobjects.com`; with boto3 set
-`request_checksum_calculation="when_required"`). Put the read-only key in
-`tofu.auto.tfvars` as `model_s3_access_key` / `model_s3_secret_key`; OpenTofu
-turns it into the Secret `vllm/model-s3`. The keys are required with the
-default `s3://` URI: without them the Secret does not exist and the model does
-not start.
+Upload the files from `unsloth/Qwen4-35B-A3B-GGUF` under a prefix such as
+`Qwen4-35B-A3B-GGUF/` with any S3 client (endpoint
+`https://de-fra-1.linodeobjects.com`; with boto3 set
+`request_checksum_calculation="when_required"`).
 
-To use Hugging Face instead (no bucket, no keys), in `gitops/vllm/` set
-`model.uri` back to `hf://Qwen/Qwen3-8B-FP8`, remove `serviceAccountName: model`
-from `inferenceservice.yaml` and delete `serviceaccount.yaml` (and its entry
-in `kustomization.yaml`), since the ServiceAccount references the missing
-Secret.
+Then in `gitops/vllm/inferenceservice.yaml`:
+- set `spec.predictor.model.storageUri` to
+  `s3://my-lke-model-weights-a1b2c3/Qwen4-35B-A3B-GGUF`
+- replace the `-hf ...` argument with `-m` and the GGUF file path under
+  `/mnt/models` (for example
+  `/mnt/models/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00003.gguf`)
+
+Put the read-only key in `tofu.auto.tfvars` as `model_s3_access_key` /
+`model_s3_secret_key`; OpenTofu turns it into the Secret `vllm/model-s3`.
+If you use `storageUri: s3://...`, add `serviceAccountName: model` back to
+`inferenceservice.yaml` so KServe can read that Secret.
 
 The bucket is created with the API region `de-fra-2`; its S3 endpoint is the
 Object Storage cluster `de-fra-1`, which is what `local.model_s3_endpoint` and

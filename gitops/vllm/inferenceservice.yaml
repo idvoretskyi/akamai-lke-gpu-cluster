@@ -28,7 +28,6 @@ spec:
       prometheus.io/scrape: "true"
       prometheus.io/path: /metrics
       prometheus.io/port: "8080"
-    serviceAccountName: model
     nodeSelector:
       nodepool.lke/role: gpu
     tolerations:
