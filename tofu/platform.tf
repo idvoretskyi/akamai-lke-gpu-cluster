@@ -330,6 +330,23 @@ resource "helm_release" "kserve_llmisvc" {
   depends_on = [helm_release.kserve_llmisvc_crd, helm_release.kserve, terraform_data.llmisvc_config_guard]
 }
 
+# Custom ClusterServingRuntime for llama.cpp (a custom resource whose CRD comes
+# from kserve-crd, hence a local chart, as above).
+resource "helm_release" "kserve_runtimes" {
+  name      = "kserve-runtimes"
+  chart     = "${path.module}/charts/kserve-runtimes"
+  namespace = kubernetes_namespace_v1.kserve.metadata[0].name
+
+  create_namespace = false
+  wait             = true
+  atomic           = true
+  cleanup_on_fail  = true
+  max_history      = 5
+  timeout          = local.helm_timeout
+
+  depends_on = [helm_release.kserve]
+}
+
 # ─── Argo CD ──────────────────────────────────────────────────────────────────
 # GitOps. Owns the model: the "vllm" Application syncs gitops/vllm from this
 # repository, so changing the model is a Git commit, not a `tofu apply`.
@@ -420,5 +437,5 @@ resource "helm_release" "applications" {
     })
   ]
 
-  depends_on = [helm_release.argo_cd, helm_release.kserve_llmisvc, kubernetes_secret_v1.model_s3]
+  depends_on = [helm_release.argo_cd, helm_release.kserve_llmisvc, helm_release.kserve_runtimes, kubernetes_secret_v1.model_s3]
 }

@@ -5,13 +5,11 @@
 #
 # Usage:   scripts/chat.sh "Why is the sky blue?"
 #          scripts/chat.sh                      # uses a default question
-# Env:     MODEL=qwen3  NAMESPACE=vllm  MAX_TOKENS=512
-#
-# Qwen3 "thinks" before it answers; add /no_think to the prompt to skip that.
+# Env:     MODEL=qwen4-35b-a3b  NAMESPACE=vllm  MAX_TOKENS=512
 set -euo pipefail
 
-PROMPT="${1:-Explain in two sentences what KServe does. /no_think}"
-MODEL="${MODEL:-qwen3}"
+PROMPT="${1:-Explain in two sentences what KServe does.}"
+MODEL="${MODEL:-qwen4-35b-a3b}"
 NAMESPACE="${NAMESPACE:-vllm}"
 MAX_TOKENS="${MAX_TOKENS:-512}"
 GATEWAY_NS=envoy-gateway-system
@@ -53,6 +51,7 @@ fi
 # The prompt travels through the environment into jq, never through the shell.
 PROMPT="$PROMPT" jq -n --arg m "$MODEL" --argjson n "$MAX_TOKENS" \
   '{model: $m, max_tokens: $n, messages: [{role: "user", content: env.PROMPT}]}' |
-  curl -sS --fail-with-body "http://127.0.0.1:$port/$NAMESPACE/$MODEL/v1/chat/completions" \
+  curl -sS --fail-with-body "http://127.0.0.1:$port/v1/chat/completions" \
+    -H "Host: $MODEL-$NAMESPACE.kserve.local" \
     -H 'Content-Type: application/json' -d @- |
   jq -r '.choices[0].message.content, "-- tokens: \(.usage.prompt_tokens) in / \(.usage.completion_tokens) out"'

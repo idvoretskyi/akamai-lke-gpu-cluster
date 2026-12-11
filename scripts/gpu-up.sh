@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Add the GPU pool back and wait for the model pod to be Ready. Measured on
-# de-fra-2: ~1.5 min for the apply, ~4 min for the node, ~4 min for the vLLM
-# image, ~1 min for the weights from Object Storage, ~2 min for vLLM to start.
+# de-fra-2: ~1.5 min for the apply, ~4 min for the node, ~4 min for the
+# llama.cpp image, ~60+ min for the GGUF from Hugging Face, ~2 min to load it.
 #
-# Usage: scripts/gpu-up.sh [timeout, default 30m]
+# Usage: scripts/gpu-up.sh [timeout, default 4h]
 set -euo pipefail
 
-timeout="${1:-30m}"
+timeout="${1:-4h}"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../tofu"
 vars_file=tofu.auto.tfvars
@@ -55,11 +55,13 @@ has_pods() {
 gpu_advertised() {
   local request_timeout
   request_timeout="$(poll_request_timeout)" || return 1
-  k get nodes -l nodepool.lke/role=gpu --request-timeout="$request_timeout" \
-    -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}' | grep -q '[1-9]'
+  local gpus
+  gpus="$(k get nodes -l nodepool.lke/role=gpu --request-timeout="$request_timeout" \
+    -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}')" || return 1
+  grep -q '[1-9]' <<<"$gpus"
 }
 
-# Not the LLMInferenceService: its Ready condition stays True while the pod is Pending.
+# Not the InferenceService: its Ready condition stays True while the pod is Pending.
 wait_for "a model pod in namespace vllm" has_pods
 
 # HAMi's scheduler rejects the model pod until the GPU node's device plugin has
