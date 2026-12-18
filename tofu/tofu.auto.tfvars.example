@@ -1,25 +1,36 @@
 # Copy to tofu.auto.tfvars (git-ignored). OpenTofu loads *.auto.tfvars on its
-# own, so a plain `tofu apply` picks it up. Every line is optional: the
-# defaults give the cluster described in the README.
+# own, so a plain `tofu apply` picks it up. Only the three values under
+# "Required" must be set: the defaults give the cluster in the README.
 #
 # Linode API token: read from the default user in ~/.config/linode-cli
 # (`linode-cli configure`), else from $LINODE_TOKEN.
 
+# ─── Required ─────────────────────────────────────────────────────────────────
+
+# Every machine that runs tofu or kubectl (curl -4 https://ifconfig.me).
+allowed_kubectl_ips = ["203.0.113.10/32"]
+
+grafana_admin_password = "" # at least 12 characters
+model_api_key          = "" # openssl rand -hex 32
+
+# ─── Optional ─────────────────────────────────────────────────────────────────
+
 region             = "de-fra-2" # RTX 4000 Ada is offered in de-fra-2 and fr-par (EU)
 kubernetes_version = "1.36"
 
-# gpu_node_type    = "g2-gpu-rtx4000a1-s" # cheapest Linode GPU, 20 GB, ~$0.52/hr
+# gpu_node_type    = "g2-gpu-rtx4000a1-s" # cheapest Linode GPU, 20 GB, 16 GB RAM, ~$0.52/hr
+# gpu_node_type    = "g2-gpu-rtx4000a1-m" # same GPU, 32 GB RAM, ~$0.67/hr (README "GPU node size")
 # gpu_node_count   = 1
 # gpu_enabled      = true                # false removes the GPU pool (stops ~$0.52/hr)
 # system_node_type = "g6-standard-4"      # hosts the platform; 8 GB, ~$48/month
 
-# Restrict the Kubernetes API to your own address.
-allowed_kubectl_ips = ["0.0.0.0/0"]
+# Private HTTPS address for the model on your tailnet (README "Private access
+# over Tailscale"). Set both, or neither.
+# tailscale_oauth_client_id     = "..."
+# tailscale_oauth_client_secret = "..."
 
-grafana_admin_password = "admin" # change it
-
-# ClusterIP keeps the unauthenticated model endpoint private (kubectl
-# port-forward). LoadBalancer makes it public on a ~$10/month NodeBalancer.
+# ClusterIP keeps the model endpoint private. LoadBalancer makes it public, over
+# plain HTTP, on a ~$10/month NodeBalancer.
 gateway_service_type = "ClusterIP"
 
 # Where Argo CD gets the model from. Fork the repo to change it; point the

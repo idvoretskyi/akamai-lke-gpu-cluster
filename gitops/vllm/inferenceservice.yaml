@@ -5,10 +5,11 @@
 #
 # Fit on g2-gpu-rtx4000a1-s (20 GB vRAM, 16 GB host RAM): the UD-IQ4_XS GGUF
 # weights sit in vRAM; the ~11.5 GB n-gram table stays off the GPU and is
-# mmap'd from the node's local SSD (hostPath below), paged by the Linux page
-# cache. Weights are re-downloaded when the GPU node is replaced.
+# mmap'd from the model-cache volume (Block Storage), paged by the Linux page
+# cache. The volume and the model-api-key Secret come from tofu/platform.tf; the
+# pod waits until both exist.
 #
-# Metrics: podmonitor.yaml. Reachable through the Gateway at /<namespace>/<name>/v1/...
+# Metrics: podmonitor.yaml. Served at /v1/... with an API key (README).
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:
@@ -36,9 +37,8 @@ spec:
         effect: NoSchedule
     volumes:
       - name: model-cache
-        hostPath:
-          path: /var/lib/model-cache
-          type: DirectoryOrCreate
+        persistentVolumeClaim:
+          claimName: model-cache
     model:
       modelFormat:
         name: gguf
@@ -60,9 +60,17 @@ spec:
       env:
         - name: HF_HOME
           value: /root/.cache/huggingface
+        # llama-server reads its API key from here. /health stays open.
+        - name: LLAMA_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: model-api-key
+              key: LLAMA_API_KEY
       volumeMounts:
         - name: model-cache
           mountPath: /root/.cache/huggingface
+          # Keeps the volume's lost+found out of the cache directory.
+          subPath: huggingface
       resources:
         requests:
           cpu: "2"

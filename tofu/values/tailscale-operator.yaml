@@ -1,0 +1,12 @@
+# Tailscale operator. Credentials come from the Secret operator-oauth
+# (platform.tf), not from here. The proxy it creates for the model also lands on
+# the system pool: the GPU pool's taint keeps it off the GPU node.
+operatorConfig:
+  nodeSelector:
+    nodepool.lke/role: system
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi

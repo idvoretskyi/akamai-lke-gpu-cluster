@@ -6,7 +6,7 @@
 #   argocd      http://localhost:8081            user admin
 #   grafana     http://localhost:3000            user admin
 #   prometheus  http://localhost:9090
-#   model       http://localhost:8080/openai/v1  the OpenAI-compatible API, for
+#   model       http://localhost:8080/v1  the OpenAI-compatible API, for
 #               your own client (scripts/chat.sh needs none of this)
 set -euo pipefail
 
@@ -47,7 +47,8 @@ case "${1:-}" in
       exit 1
     fi
     echo "base URL: http://localhost:8080/v1   (send header Host: qwen4-35b-a3b-vllm.kserve.local)"
-    echo "model:    qwen4-35b-a3b   (any API key)"
+    echo "model:    qwen4-35b-a3b"
+    echo "API key:  kubectl get secret -n vllm model-api-key -o jsonpath='{.data.LLAMA_API_KEY}' | base64 -d"
     ;;
   *)
     echo "usage: $0 argocd|grafana|prometheus|model" >&2

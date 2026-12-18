@@ -17,13 +17,15 @@ edit` changes are reverted: change things here and push.
 - `runtime: kserve-llamacpp-cuda`, `modelFormat: gguf`: the runtime (chart
   `tofu/charts/kserve-runtimes`) holds the image and default `llama-server` args.
 - `-hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS`: llama-server downloads the GGUF
-  into `HF_HOME` (the `hostPath` `/var/lib/model-cache` on the GPU node, so it
-  survives pod restarts). `UD-Q3_K_XL` is the alternative for larger contexts.
+  into `HF_HOME` (the 50 Gi Block Storage volume `model-cache`, so it survives pod
+  restarts and GPU node replacement). `UD-Q3_K_XL` is the alternative for larger contexts.
 - `--n-cpu-moe 12` and `-c 32768` override the runtime defaults so the 20.5 GB GGUF fits the 20 GB card.
 - Memory 4Gi/12Gi: the n-gram table is mmap'd and lives in the page cache.
+- `LLAMA_API_KEY` comes from the Secret `model-api-key`. OpenTofu creates the
+  Secret and the volume; without them the pod does not start.
 - Probes on `/health` :8080, with a 4 hour startup budget for the download.
 - `deploymentMode: Standard`, `Recreate` strategy, one replica: one GPU.
-- The API is served at `/v1/...` with Host `qwen4-35b-a3b-vllm.kserve.local`.
+- The API is served at `/v1/...` with an API key, inside the cluster with Host `qwen4-35b-a3b-vllm.kserve.local`.
 - `nodeSelector` + toleration: lands on the tainted GPU pool.
 
 ## Swapping the model

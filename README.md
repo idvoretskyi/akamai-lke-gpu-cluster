@@ -17,7 +17,8 @@ are done.
 
 ```text
                        ┌──────────────────────── LKE cluster ────────────────────────┐
- you ── kubectl ──────►│ system pool (g6-standard-4)          GPU pool (RTX 4000 Ada) │
+ you ── Tailscale ────►│ system pool (g6-standard-4)          GPU pool (RTX 4000 Ada) │
+   or kubectl          │  Tailscale proxy (optional) ────────► llama-server           │
    port-forward        │                                      taint nvidia.com/gpu    │
                        │  Envoy Gateway ── Gateway ─HTTPRoute─► InferenceService    │
                        │  (Gateway API)   kserve-ingress-       "qwen4-35b-a3b"       │
@@ -36,6 +37,7 @@ are done.
 | Infrastructure | LKE cluster, node pools, Cloud Firewall | Akamai | OpenTofu |
 | GPU | [HAMi](https://project-hami.io/) (device plugin, scheduler, GPU metrics) | CNCF sandbox | OpenTofu |
 | Ingress | [Envoy Gateway](https://gateway.envoyproxy.io/) + Gateway API | CNCF (Envoy) / Kubernetes SIG | OpenTofu |
+| Private access | [Tailscale operator](https://tailscale.com/docs/kubernetes-operator) (optional) | Tailscale | OpenTofu |
 | Serving | [KServe](https://kserve.github.io/website/) Standard mode (`InferenceService` and `LLMInferenceService`) + [cert-manager](https://cert-manager.io/) | CNCF incubating / graduated | OpenTofu |
 | Inference engine | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` (CUDA) via the custom `ClusterServingRuntime` `kserve-llamacpp-cuda` ([`tofu/charts/kserve-runtimes`](tofu/charts/kserve-runtimes/)) | ggml-org | KServe |
 | Model | `InferenceService` `qwen4-35b-a3b` serving `unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS` | | **Argo CD** (`gitops/vllm`) |
@@ -62,18 +64,21 @@ the model is a Git commit, not a `tofu apply`.
   change in `gitops/vllm/` only.
 - **How Qwen4 fits `g2-gpu-rtx4000a1-s`** (20 GB vRAM, 16 GB host RAM). The
   active weights (~20 GB GGUF part 1) are offloaded with `-ngl 99`; the ~11.5 GB
-  n-gram table (GGUF part 2) is memory-mapped from the node's local SSD
-  (`hostPath` `/var/lib/model-cache`, mounted at `/root/.cache/huggingface`,
-  also `HF_HOME`) and paged in by the Linux page cache, so the pod needs only
+  n-gram table (GGUF part 2) is memory-mapped from a Block Storage volume
+  (PVC `model-cache`, mounted at `/root/.cache/huggingface`, also `HF_HOME`) and paged in by the Linux page cache, so the pod needs only
   4Gi requested / 12Gi limit. The 20.5 GB GGUF part is larger than the card
   once KV cache and CUDA buffers are added (the runtime default `-c 65536`
   runs out of memory), so the InferenceService adds `--n-cpu-moe 12` (experts
-  of 12 layers stay on the CPU) and `-c 32768`; verified working on this node.
+  of 12 layers stay on the CPU) and `-c 32768`; verified working on this node
+  with the weights on its local SSD.
   For a larger context use `UD-Q3_K_XL`. The first start downloads ~32 GB from Hugging Face and can take
-  well over an hour when Hugging Face throttles (a single stream was ~2 MB/s; parallel ranged `curl`s inside the pod were far faster); the cache survives pod restarts, but is lost when the GPU
-  node is replaced (`gpu-down.sh`/`gpu-up.sh`, `tofu destroy`).
+  well over an hour when Hugging Face throttles (a single stream was ~2 MB/s; parallel ranged `curl`s inside the pod were far faster); the volume survives pod restarts and GPU node
+  replacement (`gpu-down.sh`/`gpu-up.sh`), but not `tofu destroy`.
 - **GPU layer.** HAMi advertises the card and schedules GPU pods. It runs with
   `deviceSplitCount: 1` (whole card); raise it to share the GPU.
+- **An API key is always required.** llama-server rejects every request without
+  the key in `model_api_key`, except `/health`. The key lives in the Secret
+  `vllm/model-api-key`; the pod does not start without it.
 - **Private by default.** The Envoy proxy behind the Gateway is a ClusterIP
   service. Requests reach it through `kubectl port-forward`; KServe routes on
   the host `<name>-<namespace>.kserve.local`, so send that `Host` header:
@@ -83,13 +88,14 @@ kubectl port-forward -n envoy-gateway-system \
   "$(kubectl get svc -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=kserve-ingress-gateway -o name)" 8080:80 &
 curl -s http://localhost:8080/v1/chat/completions \
   -H 'Host: qwen4-35b-a3b-vllm.kserve.local' -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $MODEL_API_KEY" \
   -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Hello"}]}'
-curl -s http://localhost:8080/metrics -H 'Host: qwen4-35b-a3b-vllm.kserve.local'
+curl -s http://localhost:8080/health -H 'Host: qwen4-35b-a3b-vllm.kserve.local'   # no key needed
 ```
 
-A measurement, not a promise (`de-fra-2`, 19 Oct 2026, KServe v0.21.0 with the
-llm-d CUDA image): a single stream decodes ~33 tokens/s (293 tokens in 8.8 s,
-through the Gateway).
+An earlier measurement (`de-fra-2`, 19 Oct 2026, KServe v0.21.0 with the llm-d
+CUDA image, so a previous model on vLLM, not Qwen4): a single stream decoded
+~33 tokens/s (293 tokens in 8.8 s, through the Gateway).
 
 ## Quick start
 
@@ -98,7 +104,7 @@ account. Authenticate with `linode-cli configure` (or `export LINODE_TOKEN=...`)
 
 ```bash
 git clone https://github.com/idvoretskyi/akamai-lke-gpu-cluster && cd akamai-lke-gpu-cluster/tofu
-cp tofu.auto.tfvars.example tofu.auto.tfvars   # set the weights keys, or use hf:// (see "Model weights in Object Storage")
+cp tofu.auto.tfvars.example tofu.auto.tfvars   # set the three required values
 tofu init
 tofu apply
 ```
@@ -106,8 +112,8 @@ tofu apply
 That is the whole install: about 15-20 minutes for the cluster and platform.
 OpenTofu loads `tofu.auto.tfvars` by itself, so there is no `-var-file`, and
 your kubeconfig is merged into `~/.kube/config` for you. Argo CD then deploys
-the model; its first start pulls ~7 GB of image and ~9 GB of weights, so give
-it another ~10 minutes. Then, from the repository root:
+the model; its first start pulls ~7 GB of image and ~32 GB of weights, which can
+take over an hour. Then, from the repository root:
 
 ```bash
 cd ..
@@ -128,7 +134,54 @@ They are plain bash around `kubectl`, `curl` and `jq`; read them, they are short
 The endpoint is OpenAI-compatible. `chat.sh` opens a throwaway port-forward for
 one request; for your own client, keep one open with `scripts/ui.sh model` and
 use base URL `http://localhost:8080/v1` with header `Host: qwen4-35b-a3b-vllm.kserve.local`,
-model `qwen4-35b-a3b` and any API key.
+model `qwen4-35b-a3b` and your `model_api_key`.
+
+## Private access over Tailscale
+
+Optional. Gives the model a stable HTTPS address that only devices on your
+[Tailscale](https://tailscale.com) network can reach, so laptops, phones and
+other servers need no `kubectl`. Nothing is exposed to the internet.
+
+1. In the Tailscale admin console, enable MagicDNS and HTTPS certificates, and
+   add the operator's tags to the access controls:
+
+   ```json
+   "tagOwners": {
+     "tag:k8s-operator": [],
+     "tag:k8s": ["tag:k8s-operator"]
+   }
+   ```
+
+2. Create an OAuth client with write access to **Services**, **Devices / Core**
+   and **Auth Keys**, with the tag `tag:k8s-operator`.
+3. Put its ID and secret in `tofu.auto.tfvars` as `tailscale_oauth_client_id`
+   and `tailscale_oauth_client_secret`, and run `tofu apply`.
+4. Get the address and try it from a device on the tailnet. The first request
+   can take a while, because the certificate is issued then:
+
+   ```bash
+   kubectl get ingress -n vllm
+   curl -s https://lke-llm.<tailnet>.ts.net/v1/models -H "Authorization: Bearer $MODEL_API_KEY"
+   ```
+
+If other people share your tailnet, also limit who can reach `tag:k8s` in the
+access controls. The path goes straight to llama-server, not through Envoy,
+because KServe's route only matches the `kserve.local` host name.
+
+### Clients
+
+- **[OpenCode](examples/opencode/opencode.json):** set `LKE_LLM_URL`
+  (`https://lke-llm.<tailnet>.ts.net`) and `LKE_LLM_API_KEY`, and point
+  `OPENCODE_CONFIG` at the file.
+- **[Open WebUI](examples/open-webui/compose.yaml):** for phones and browsers.
+  Run it on an always-on machine on the tailnet rather than in this cluster: the
+  system node has little memory to spare, and chat history then survives
+  `tofu destroy`.
+
+### Changing the API key
+
+Change `model_api_key`, run `tofu apply`, then restart the pod, which reads the
+key only at startup: `kubectl delete pod -n vllm -l app.kubernetes.io/name=qwen4-35b-a3b`.
 
 ## Changing the model (GitOps)
 
@@ -172,7 +225,7 @@ branch first, set `gitops_target_revision` to the branch name.
 ## Configuration
 
 The few settings people change are variables, listed in
-`tofu/tofu.auto.tfvars.example` (all optional, except the two `model_s3_*` keys unless you switch to `hf://`). Everything else, such
+`tofu/tofu.auto.tfvars.example` (three are required: `allowed_kubectl_ips`, `grafana_admin_password` and `model_api_key`). Everything else, such
 as chart versions, CIDRs, volume sizes and tags, is an opinionated default in
 `tofu/locals.tf`.
 
@@ -180,21 +233,33 @@ as chart versions, CIDRs, volume sizes and tags, is an opinionated default in
 |---|---|---|
 | `region` | `de-fra-2` | must offer the RTX 4000 Ada plan |
 | `kubernetes_version` | `1.36` | LKE retires old versions; bump it when it does |
-| `gpu_node_type` | `g2-gpu-rtx4000a1-s` | |
+| `gpu_node_type` | `g2-gpu-rtx4000a1-s` | see "GPU node size" |
 | `gpu_node_count` | `1` | the model takes a whole GPU; more nodes for other GPU pods |
 | `gpu_enabled` | `true` | `false` removes the GPU pool (see "Cost") |
 | `model_s3_access_key`, `model_s3_secret_key` | empty | read-only key for the weights bucket (see "Cost") |
 | `system_node_type` | `g6-standard-4` | 8 GB; must differ from `gpu_node_type` |
-| `allowed_kubectl_ips` | `0.0.0.0/0` | restrict to your IP |
-| `gateway_service_type` | `ClusterIP` | `LoadBalancer` = public, unauthenticated NodeBalancer |
+| `allowed_kubectl_ips` | **required** | who can reach the Kubernetes API (control plane ACL) |
+| `model_api_key` | **required** | `openssl rand -hex 32` |
+| `tailscale_oauth_client_id`, `tailscale_oauth_client_secret` | empty | set both for private access over Tailscale |
+| `gateway_service_type` | `ClusterIP` | `LoadBalancer` = public NodeBalancer, plain HTTP |
 | `gitops_repo_url`, `gitops_target_revision` | this repo, `main` | where Argo CD gets the model |
-| `grafana_admin_password` | `admin` | change it |
+| `grafana_admin_password` | **required** | at least 12 characters |
 | `monitoring_storage_class` | `linode-block-storage` | see "Upgrading an existing cluster" |
 | `merge_kubeconfig` | `true` | merge the kubeconfig into `~/.kube/config` |
 | `cluster_name_prefix` | your username | cluster label is `<prefix>-lke-gpu` |
 
-Two advisory `check` blocks print warnings (never failures): a GPU plan that is
-not offered in the region, and a public Gateway.
+Advisory `check` blocks print warnings (never failures): a GPU plan that is not
+offered in the region, a missing GPU pool, a public Gateway, and a Kubernetes
+API open to the whole internet.
+
+### GPU node size
+
+`g2-gpu-rtx4000a1-m` is the same GPU with 8 vCPUs and 32 GB RAM instead of 4 and
+16 GB, for ~$489/month instead of ~$380. Part of the model runs from host RAM, so
+the extra memory avoids disk reads. To use it, set `gpu_node_type`, and raise the
+pod's memory limit in `gitops/vllm/inferenceservice.yaml` (for example to
+`28Gi`): the page cache counts towards that limit. Changing the type replaces
+the GPU node.
 
 ## Cost
 
@@ -202,10 +267,10 @@ not offered in the region, and a public Gateway.
 |---|---|
 | GPU node (`g2-gpu-rtx4000a1-s`) | ~$0.52/hr (~$380/month) |
 | System node (`g6-standard-4`) | ~$48/month |
-| Volumes (Prometheus 15 Gi, Grafana 5 Gi) | ~$2/month |
+| Volumes (model 50 Gi, Prometheus 15 Gi, Grafana 5 Gi) | ~$7/month |
 | NodeBalancer (only with `gateway_service_type = "LoadBalancer"`) | ~$10/month |
 
-About $430/month if left running; billing stops when the cluster is
+About $435/month if left running; billing stops when the cluster is
 destroyed. Costs are approximate, see
 [Linode pricing](https://www.linode.com/pricing/).
 
@@ -222,9 +287,8 @@ scripts/gpu-down.sh   # gpu_enabled=false
 scripts/gpu-up.sh     # gpu_enabled=true, waits for the model to be Ready
 ```
 
-The monitoring volumes use the `linode-block-storage` class, so `tofu
-destroy` deletes them too. Model weights live on the GPU node's local SSD (`hostPath`), so they
-survive pod restarts but not node replacement.
+All volumes use the `linode-block-storage` class, so `tofu destroy` deletes them
+too, the model weights included. `gpu-down.sh` keeps them.
 
 ### Model weights in Object Storage
 
@@ -305,7 +369,22 @@ done
    new default in place fails when Helm patches Grafana's PVC. Either recreate
    (`tofu destroy`, then `tofu apply`) or set `monitoring_storage_class =
    "linode-block-storage-retain"` in `tofu.auto.tfvars`.
-3. **Retained volumes keep billing** after their PVC is gone: Ollama's 50 Gi
+3. **Private access and API key.** `allowed_kubectl_ips`,
+   `grafana_admin_password` and `model_api_key` no longer have defaults: set them
+   in `tofu.auto.tfvars` before the next `tofu` command.
+   - List every address you use in `allowed_kubectl_ips`. It is now enforced by
+     the control plane ACL; before, it only reached the nodes' firewall, so the
+     API was open to everyone. If you lock yourself out, fix the list and run
+     `tofu apply -target=linode_lke_cluster.gpu_cluster`, which uses the Linode
+     API.
+   - Argo CD syncs `gitops/vllm` as soon as it changes in Git. The model pod then
+     waits for the Secret and the volume, so the model is down until
+     `tofu apply`, and then downloads ~32 GB again, onto the new volume.
+   - Grafana keeps the password stored in its volume. Change it there with
+     `kubectl exec -n monitoring deploy/kube-prometheus-stack-grafana -c grafana --
+     grafana cli admin reset-admin-password <new password>`.
+   - Clients must now send the API key.
+4. **Retained volumes keep billing** after their PVC is gone: Ollama's 50 Gi
    model volume (~$5/month), and the old monitoring volumes after a recreate.
    Delete the detached ones once you no longer need the data:
 
@@ -318,11 +397,14 @@ linode-cli volumes delete <id>
 
 - API token comes from `~/.config/linode-cli` or `LINODE_TOKEN`; it is never
   written to state or git. Kubeconfigs and `*.tfvars` files are git-ignored.
-- A Linode Cloud Firewall allows only the Kubernetes API (443) from
-  `allowed_kubectl_ips` plus intra-cluster traffic.
-- The model endpoint has no authentication. It stays private (ClusterIP
-  Gateway) unless you set `gateway_service_type = "LoadBalancer"`; put
-  authentication in front of it before doing that.
+- The control plane ACL limits the Kubernetes API to `allowed_kubectl_ips`. A
+  Linode Cloud Firewall protects the nodes and allows intra-cluster traffic.
+- The model endpoint always needs an API key. It stays private (ClusterIP
+  Gateway, optional Tailscale address) unless you set
+  `gateway_service_type = "LoadBalancer"`, which is plain HTTP: put TLS in front
+  of it before doing that.
+- `model_api_key`, the Grafana password and the Tailscale credentials are stored
+  in the OpenTofu state and in Kubernetes Secrets. Protect the state file.
 - Argo CD, Grafana and Prometheus have no public endpoint; reach them with
   `kubectl port-forward`.
 
@@ -340,6 +422,7 @@ linode-cli volumes delete <id>
 │   ├── scripts/merge-kubeconfig.sh              # run by tofu apply
 │   └── tofu.auto.tfvars.example
 ├── gitops/vllm/             # the model: synced by Argo CD
+├── examples/                # client configs: OpenCode, Open WebUI
 ├── scripts/                 # status, chat, ui, gpu-test (plain bash)
 ├── AGENTS.md  CLAUDE.md     # contributor / agent notes (CLAUDE.md points at AGENTS.md)
 └── .github/                 # CI and Dependabot

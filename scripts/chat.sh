@@ -48,10 +48,17 @@ if [ -z "$port" ]; then
   exit 1
 fi
 
+# Passed to curl as a file, so the key never shows up in the process list.
+auth_header() {
+  printf 'Authorization: Bearer %s\n' "$(kubectl get secret -n "$NAMESPACE" model-api-key \
+    -o jsonpath='{.data.LLAMA_API_KEY}' | base64 -d)"
+}
+
 # The prompt travels through the environment into jq, never through the shell.
 PROMPT="$PROMPT" jq -n --arg m "$MODEL" --argjson n "$MAX_TOKENS" \
   '{model: $m, max_tokens: $n, messages: [{role: "user", content: env.PROMPT}]}' |
   curl -sS --fail-with-body "http://127.0.0.1:$port/v1/chat/completions" \
     -H "Host: $MODEL-$NAMESPACE.kserve.local" \
+    -H @<(auth_header) \
     -H 'Content-Type: application/json' -d @- |
   jq -r '.choices[0].message.content, "-- tokens: \(.usage.prompt_tokens) in / \(.usage.completion_tokens) out"'

@@ -409,6 +409,42 @@ resource "kubernetes_secret_v1" "model_s3" {
   }
 }
 
+# The key llama-server requires on every request except /health. The pod refuses
+# to start without this Secret, so the model is never served unauthenticated.
+resource "kubernetes_secret_v1" "model_api_key" {
+  metadata {
+    name      = "model-api-key"
+    namespace = kubernetes_namespace_v1.model.metadata[0].name
+  }
+
+  data = {
+    LLAMA_API_KEY = var.model_api_key
+  }
+}
+
+# Model weights. Outlives the pod and the GPU node (gpu-down.sh / gpu-up.sh);
+# `tofu destroy` deletes it. Owned by OpenTofu, not Argo CD, so deleting the
+# Application to free the GPU does not delete ~32 GB of downloads.
+resource "kubernetes_persistent_volume_claim_v1" "model_cache" {
+  metadata {
+    name      = local.model_cache_claim
+    namespace = kubernetes_namespace_v1.model.metadata[0].name
+  }
+
+  spec {
+    access_modes       = ["ReadWriteOnce"]
+    storage_class_name = "linode-block-storage"
+    resources {
+      requests = {
+        storage = local.model_cache_size
+      }
+    }
+  }
+
+  # May stay unbound until the model pod is scheduled.
+  wait_until_bound = false
+}
+
 # The bootstrap Application (a custom resource, hence a local chart, as above).
 # It carries Argo CD's resources finalizer, so destroying this release deletes
 # the InferenceService it synced. That is why it depends on KServe: on
@@ -437,5 +473,111 @@ resource "helm_release" "applications" {
     })
   ]
 
-  depends_on = [helm_release.argo_cd, helm_release.kserve_llmisvc, helm_release.kserve_runtimes, kubernetes_secret_v1.model_s3]
+  depends_on = [
+    helm_release.argo_cd,
+    helm_release.kserve_llmisvc,
+    helm_release.kserve_runtimes,
+    kubernetes_persistent_volume_claim_v1.model_cache,
+    kubernetes_secret_v1.model_api_key,
+    kubernetes_secret_v1.model_s3,
+  ]
+}
+
+# ─── Tailscale (optional) ─────────────────────────────────────────────────────
+# Private HTTPS address for the model on your tailnet. Skipped unless the
+# tailscale_oauth_* variables are set.
+
+resource "kubernetes_namespace_v1" "tailscale" {
+  count = local.tailscale_enabled ? 1 : 0
+
+  metadata {
+    name   = "tailscale"
+    labels = merge(local.namespace_labels, { "app.kubernetes.io/name" = "tailscale-operator" })
+  }
+}
+
+# The chart mounts a Secret with this fixed name when its own oauth.* values are
+# empty, which keeps the credentials out of the Helm release.
+resource "kubernetes_secret_v1" "tailscale_oauth" {
+  count = local.tailscale_enabled ? 1 : 0
+
+  metadata {
+    name      = "operator-oauth"
+    namespace = kubernetes_namespace_v1.tailscale[0].metadata[0].name
+  }
+
+  data = {
+    client_id     = var.tailscale_oauth_client_id
+    client_secret = var.tailscale_oauth_client_secret
+  }
+}
+
+resource "helm_release" "tailscale_operator" {
+  count = local.tailscale_enabled ? 1 : 0
+
+  name       = "tailscale-operator"
+  repository = "https://pkgs.tailscale.com/helmcharts"
+  chart      = "tailscale-operator"
+  version    = local.chart_versions.tailscale_operator
+  namespace  = kubernetes_namespace_v1.tailscale[0].metadata[0].name
+
+  create_namespace = false
+  wait             = true
+  wait_for_jobs    = true
+  atomic           = true
+  cleanup_on_fail  = true
+  max_history      = 5
+  timeout          = local.helm_timeout
+
+  values = [file("${path.module}/values/tailscale-operator.yaml")]
+
+  depends_on = [kubernetes_secret_v1.tailscale_oauth]
+}
+
+# Straight to llama-server, not through Envoy: KServe's HTTPRoute only matches
+# the kserve.local host name, and the API key is checked by llama-server itself.
+resource "kubernetes_service_v1" "model_tailnet" {
+  count = local.tailscale_enabled ? 1 : 0
+
+  metadata {
+    name      = "model-tailnet"
+    namespace = kubernetes_namespace_v1.model.metadata[0].name
+  }
+
+  spec {
+    selector = { "app.kubernetes.io/name" = local.inference_service }
+    port {
+      name        = "http"
+      port        = 80
+      target_port = 8080
+    }
+  }
+}
+
+# Depends on the operator so that, on destroy, the operator is still there to
+# remove the proxy and its tailnet device.
+resource "kubernetes_ingress_v1" "model_tailnet" {
+  count = local.tailscale_enabled ? 1 : 0
+
+  metadata {
+    name      = "model-tailnet"
+    namespace = kubernetes_namespace_v1.model.metadata[0].name
+  }
+
+  spec {
+    ingress_class_name = "tailscale"
+    default_backend {
+      service {
+        name = kubernetes_service_v1.model_tailnet[0].metadata[0].name
+        port {
+          number = 80
+        }
+      }
+    }
+    tls {
+      hosts = [local.tailnet_hostname]
+    }
+  }
+
+  depends_on = [helm_release.tailscale_operator]
 }

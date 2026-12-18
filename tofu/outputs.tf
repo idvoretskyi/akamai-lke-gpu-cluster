@@ -81,7 +81,7 @@ output "next_steps" {
 
     The model (${local.inference_service}) is deployed by Argo CD from ${var.gitops_repo_url}
     (${local.gitops_path} @ ${var.gitops_target_revision}). Its first start pulls ~7 GB of
-    image and ~9 GB of weights, so allow ~10 minutes after apply.
+    image and ~32 GB of weights from Hugging Face, which can take over an hour.
 
     From this directory (tofu/):
     ../scripts/status.sh          # is everything healthy?
@@ -89,6 +89,7 @@ output "next_steps" {
     ../scripts/ui.sh argocd       # Argo CD UI on http://localhost:8081 (prints the password)
     ../scripts/ui.sh grafana      # Grafana on http://localhost:3000 (user admin)
     ../scripts/ui.sh prometheus   # Prometheus on http://localhost:9090
+    kubectl get ingress -n vllm   # tailnet address (when Tailscale is configured)
     ../scripts/gpu-test.sh        # raw nvidia-smi; needs the GPU free (see README)
   EOT
 }
