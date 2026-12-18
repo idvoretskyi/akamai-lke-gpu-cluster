@@ -2,3 +2,4 @@
 image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13409
 cacheDir: /root/.cache/huggingface
 context: 32768
+vramReserveMiB: 1024

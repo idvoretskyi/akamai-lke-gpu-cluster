@@ -4,3 +4,5 @@
 image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13409
 cacheDir: /root/.cache/huggingface
 context: 65536
+# vRAM that --fit leaves free. Nothing else uses the card.
+vramReserveMiB: 512

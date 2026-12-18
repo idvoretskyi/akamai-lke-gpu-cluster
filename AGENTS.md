@@ -98,6 +98,12 @@ and `gitops/` are the source of truth.
   `tailscale_oauth_*` set). Its Ingress targets its own Service, because KServe's
   HTTPRoute only matches the `kserve.local` host. Keep the Ingress dependent on
   the operator release, or destroy leaves its finalizer and tailnet device behind.
+- vRAM placement is left to llama-server's `--fit` (runtime template). It gives
+  up, and the model may then not fit, if `-ngl`, `-ot`,
+  `--cpu-moe` or `--n-cpu-moe` is set anywhere. `--lazy-mode on` already keeps the
+  n-gram table off the GPU.
+- Bump `version` in `tofu/charts/kserve-runtimes/Chart.yaml` when its template
+  changes, or Helm does not upgrade the release.
 - Keep the llama.cpp image pinned to a dated tag (`server-cuda-bNNNN`, published
   daily, not for every llama.cpp release).
 - The unused `LLMInferenceService` path (v1alpha2, llm-d) is kept installed: the controller

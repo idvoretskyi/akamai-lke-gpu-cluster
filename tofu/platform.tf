@@ -344,8 +344,8 @@ resource "helm_release" "kserve_runtimes" {
   max_history      = 5
   timeout          = local.helm_timeout
 
-  # The provider does not notice edits to a local chart's own values.yaml. Passed
-  # explicitly, a new image tag shows up in the plan and reaches the cluster.
+  # The provider does not notice edits to a local chart's files. Values passed
+  # explicitly show up in the plan; for a template change, bump the chart version.
   values = [file("${path.module}/charts/kserve-runtimes/values.yaml")]
 
   depends_on = [helm_release.kserve]
@@ -434,6 +434,10 @@ resource "kubernetes_persistent_volume_claim_v1" "model_cache" {
 
   # May stay unbound until the model pod is scheduled.
   wait_until_bound = false
+
+  # On an upgrade the pod waits for this claim, so creating it last makes sure the
+  # pod starts with the updated runtime arguments.
+  depends_on = [helm_release.kserve_runtimes]
 }
 
 # The bootstrap Application (a custom resource, hence a local chart, as above).
