@@ -116,6 +116,7 @@ scripts/chat.sh "What is the Gateway API?"
 |---|---|
 | `scripts/status.sh` | nodes, model, Argo CD app, gateway, and any unhealthy pod |
 | `scripts/chat.sh "prompt"` | opens a port-forward to the private Gateway, asks the model, closes it |
+| `scripts/model-cache.sh` | lists the downloaded models on the volume, or deletes one to make room |
 | `scripts/bench.sh` | measures decode and prompt speed, and the memory in use |
 | `scripts/ui.sh argocd\|grafana\|prometheus\|model` | UI or the model API on localhost (login printed); Ctrl-C to stop |
 | `scripts/gpu-test.sh` | raw `nvidia-smi` in a CUDA pod (needs a free GPU, see Scheduling) |
@@ -181,6 +182,8 @@ self-heal. To serve something else:
    anonymously, so it must be public, or add repo credentials to Argo CD).
 2. Edit [`gitops/vllm/inferenceservice.yaml`](gitops/vllm/inferenceservice.yaml):
    the `-hf <org>/<repo>:<quant>` argument (any GGUF that fits the 20 GB card).
+   The volume fits one model of this size, so delete the old one first with
+   `scripts/model-cache.sh` ([details](gitops/vllm/README.md#swapping-the-model)).
 3. Commit and push. Argo CD recreates the model pod with the new model
    (it polls Git about every 3 minutes; watch with `scripts/status.sh`).
 
@@ -405,7 +408,7 @@ linode-cli volumes delete <id>
 │   └── tofu.auto.tfvars.example
 ├── gitops/vllm/             # the model: synced by Argo CD
 ├── examples/                # client config: OpenCode
-├── scripts/                 # status, chat, bench, ui, gpu-test (plain bash)
+├── scripts/                 # status, chat, bench, model-cache, ui, gpu-test (plain bash)
 ├── AGENTS.md  CLAUDE.md     # contributor / agent notes (CLAUDE.md points at AGENTS.md)
 └── .github/                 # CI and Dependabot
 ```

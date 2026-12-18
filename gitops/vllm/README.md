@@ -31,11 +31,16 @@ edit` changes are reverted: change things here and push.
 ## Swapping the model
 
 Change the `-hf` argument, commit, push. The 50 Gi volume fits one ~32 GB model
-and the old files stay on it, so free the space first (the model goes down):
+and old files stay on it, so delete the old model first:
 
 ```bash
-kubectl exec -n vllm deploy/qwen4-35b-a3b-predictor -- sh -c 'rm -rf /root/.cache/huggingface/*'
+scripts/model-cache.sh                          # what is there, and the free space
+scripts/model-cache.sh rm models--org--name     # the name as listed
 ```
+
+A running model keeps working until its pod restarts, and the space is freed only
+then. If you switched first and the new download ran out of space, run the same
+commands: they also work while the model pod is failing.
 
 Or keep both: raise `model_cache_size` in `tofu/locals.tf` and run `tofu apply`
 (a volume can grow, not shrink). For a vLLM model, add an
