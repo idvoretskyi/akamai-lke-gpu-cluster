@@ -92,10 +92,6 @@ and `gitops/` are the source of truth.
   Weights are pulled with `-hf` into the Block Storage PVC `model-cache`
   (`platform.tf`, not `gitops/`, so Argo CD's prune can't delete it); its n-gram table is mmap'd (16 GB host RAM, 12Gi pod limit).
   The route is host-based: `<name>-<namespace>.kserve.local`.
-- llama-server requires an API key: the Secret `model-api-key` (key
-  `LLAMA_API_KEY`) from `var.model_api_key`. The `secretKeyRef` is deliberately
-  not `optional`, so the pod can't start unauthenticated. `/metrics` needs the key
-  too (see `authorization` in `podmonitor.yaml`); only `/health` is open.
 - The Kubernetes API is protected by the control plane ACL in `cluster.tf`, not by
   the Cloud Firewall, which only covers the nodes.
 - Tailscale resources have `count` on `local.tailscale_enabled` (both
@@ -132,8 +128,8 @@ and `gitops/` are the source of truth.
   HAMi's scheduler rejects it before the device plugin registers, and the
   scheduler then backs off ~5 min.
 - The Envoy proxy Service is ClusterIP unless `gateway_service_type =
-  "LoadBalancer"`. The model endpoint (plain HTTP), Argo CD and Grafana
-  are not fit for the internet: keep them behind `kubectl port-forward` or
+  "LoadBalancer"`. The model endpoint, Argo CD and Grafana have no
+  authentication suitable for the internet: keep them behind `kubectl port-forward` or
   Tailscale.
 - `checks.tf` uses OpenTofu `check` blocks (>= 1.9) for **non-blocking**
   advisory warnings — currently: a GPU plan not offered in the chosen region,

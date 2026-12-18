@@ -43,7 +43,7 @@ locals {
   gitops_path             = "gitops/vllm"
   inference_service       = "qwen4-35b-a3b"
   model_cache_claim       = "model-cache" # PVC name used in gitops/vllm/inferenceservice.yaml
-  model_cache_size        = "50Gi"        # ~$5/month
+  model_cache_size        = "50Gi"        # ~$5/month; fits one ~32 GB model
   tailscale_enabled       = var.tailscale_oauth_client_id != ""
   tailnet_hostname        = "lke-llm" # https://lke-llm.<tailnet>.ts.net
   prometheus_retention    = "7d"

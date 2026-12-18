@@ -91,7 +91,7 @@ variable "allowed_kubectl_ips" {
 }
 
 variable "gateway_service_type" {
-  description = "Service type of the Envoy proxy behind the model Gateway. ClusterIP (default) keeps the model endpoint private. LoadBalancer exposes it publicly, over plain HTTP, through a Linode NodeBalancer (~$10/month)."
+  description = "Service type of the Envoy proxy behind the model Gateway. ClusterIP (default) keeps the unauthenticated model endpoint private. LoadBalancer exposes it publicly through a Linode NodeBalancer (~$10/month)."
   type        = string
   default     = "ClusterIP"
 
@@ -109,17 +109,6 @@ variable "grafana_admin_password" {
   validation {
     condition     = length(var.grafana_admin_password) >= 12
     error_message = "grafana_admin_password must have at least 12 characters."
-  }
-}
-
-variable "model_api_key" {
-  description = "API key every model client must send (Authorization: Bearer ...). Required; generate one with `openssl rand -hex 32`. Stored in the Secret vllm/model-api-key and in the OpenTofu state, never in Git."
-  type        = string
-  sensitive   = true
-
-  validation {
-    condition     = can(regex("^[A-Za-z0-9_-]{32,}$", var.model_api_key))
-    error_message = "model_api_key must be at least 32 letters, digits, '-' or '_' (try `openssl rand -hex 32`)."
   }
 }
 

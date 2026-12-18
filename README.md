@@ -76,9 +76,6 @@ the model is a Git commit, not a `tofu apply`.
   replacement (`gpu-down.sh`/`gpu-up.sh`), but not `tofu destroy`.
 - **GPU layer.** HAMi advertises the card and schedules GPU pods. It runs with
   `deviceSplitCount: 1` (whole card); raise it to share the GPU.
-- **An API key is always required.** llama-server rejects every request without
-  the key in `model_api_key`, except `/health`. The key lives in the Secret
-  `vllm/model-api-key`; the pod does not start without it.
 - **Private by default.** The Envoy proxy behind the Gateway is a ClusterIP
   service. Requests reach it through `kubectl port-forward`; KServe routes on
   the host `<name>-<namespace>.kserve.local`, so send that `Host` header:
@@ -88,9 +85,8 @@ kubectl port-forward -n envoy-gateway-system \
   "$(kubectl get svc -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=kserve-ingress-gateway -o name)" 8080:80 &
 curl -s http://localhost:8080/v1/chat/completions \
   -H 'Host: qwen4-35b-a3b-vllm.kserve.local' -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $MODEL_API_KEY" \
   -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Hello"}]}'
-curl -s http://localhost:8080/health -H 'Host: qwen4-35b-a3b-vllm.kserve.local'   # no key needed
+curl -s http://localhost:8080/metrics -H 'Host: qwen4-35b-a3b-vllm.kserve.local'
 ```
 
 An earlier measurement (`de-fra-2`, 19 Oct 2026, KServe v0.21.0 with the llm-d
@@ -104,7 +100,7 @@ account. Authenticate with `linode-cli configure` (or `export LINODE_TOKEN=...`)
 
 ```bash
 git clone https://github.com/idvoretskyi/akamai-lke-gpu-cluster && cd akamai-lke-gpu-cluster/tofu
-cp tofu.auto.tfvars.example tofu.auto.tfvars   # set the three required values
+cp tofu.auto.tfvars.example tofu.auto.tfvars   # set the two required values
 tofu init
 tofu apply
 ```
@@ -134,7 +130,7 @@ They are plain bash around `kubectl`, `curl` and `jq`; read them, they are short
 The endpoint is OpenAI-compatible. `chat.sh` opens a throwaway port-forward for
 one request; for your own client, keep one open with `scripts/ui.sh model` and
 use base URL `http://localhost:8080/v1` with header `Host: qwen4-35b-a3b-vllm.kserve.local`,
-model `qwen4-35b-a3b` and your `model_api_key`.
+model `qwen4-35b-a3b` and any API key.
 
 ## Private access over Tailscale
 
@@ -161,27 +157,27 @@ other servers need no `kubectl`. Nothing is exposed to the internet.
 
    ```bash
    kubectl get ingress -n vllm
-   curl -s https://lke-llm.<tailnet>.ts.net/v1/models -H "Authorization: Bearer $MODEL_API_KEY"
+   curl -s https://lke-llm.<tailnet>.ts.net/v1/models
    ```
 
-If other people share your tailnet, also limit who can reach `tag:k8s` in the
-access controls. The path goes straight to llama-server, not through Envoy,
+The model has no login of its own: every device your access controls let reach
+`tag:k8s` can use it. If other people share your tailnet, restrict that tag.
+
+To switch to a different OAuth client later, comment out both values and apply,
+then set the new ones and apply again. Tailscale requires reinstalling the
+operator for this; updating the Secret alone is not enough.
+
+The path goes straight to llama-server, not through Envoy,
 because KServe's route only matches the `kserve.local` host name.
 
 ### Clients
 
 - **[OpenCode](examples/opencode/opencode.json):** set `LKE_LLM_URL`
-  (`https://lke-llm.<tailnet>.ts.net`) and `LKE_LLM_API_KEY`, and point
-  `OPENCODE_CONFIG` at the file.
+  (`https://lke-llm.<tailnet>.ts.net`) and point `OPENCODE_CONFIG` at the file.
 - **[Open WebUI](examples/open-webui/compose.yaml):** for phones and browsers.
   Run it on an always-on machine on the tailnet rather than in this cluster: the
   system node has little memory to spare, and chat history then survives
   `tofu destroy`.
-
-### Changing the API key
-
-Change `model_api_key`, run `tofu apply`, then restart the pod, which reads the
-key only at startup: `kubectl delete pod -n vllm -l app.kubernetes.io/name=qwen4-35b-a3b`.
 
 ## Changing the model (GitOps)
 
@@ -225,7 +221,7 @@ branch first, set `gitops_target_revision` to the branch name.
 ## Configuration
 
 The few settings people change are variables, listed in
-`tofu/tofu.auto.tfvars.example` (three are required: `allowed_kubectl_ips`, `grafana_admin_password` and `model_api_key`). Everything else, such
+`tofu/tofu.auto.tfvars.example` (two are required: `allowed_kubectl_ips` and `grafana_admin_password`). Everything else, such
 as chart versions, CIDRs, volume sizes and tags, is an opinionated default in
 `tofu/locals.tf`.
 
@@ -239,9 +235,8 @@ as chart versions, CIDRs, volume sizes and tags, is an opinionated default in
 | `model_s3_access_key`, `model_s3_secret_key` | empty | read-only key for the weights bucket (see "Cost") |
 | `system_node_type` | `g6-standard-4` | 8 GB; must differ from `gpu_node_type` |
 | `allowed_kubectl_ips` | **required** | who can reach the Kubernetes API (control plane ACL) |
-| `model_api_key` | **required** | `openssl rand -hex 32` |
 | `tailscale_oauth_client_id`, `tailscale_oauth_client_secret` | empty | set both for private access over Tailscale |
-| `gateway_service_type` | `ClusterIP` | `LoadBalancer` = public NodeBalancer, plain HTTP |
+| `gateway_service_type` | `ClusterIP` | `LoadBalancer` = public, unauthenticated NodeBalancer |
 | `gitops_repo_url`, `gitops_target_revision` | this repo, `main` | where Argo CD gets the model |
 | `grafana_admin_password` | **required** | at least 12 characters |
 | `monitoring_storage_class` | `linode-block-storage` | see "Upgrading an existing cluster" |
@@ -369,21 +364,19 @@ done
    new default in place fails when Helm patches Grafana's PVC. Either recreate
    (`tofu destroy`, then `tofu apply`) or set `monitoring_storage_class =
    "linode-block-storage-retain"` in `tofu.auto.tfvars`.
-3. **Private access and API key.** `allowed_kubectl_ips`,
-   `grafana_admin_password` and `model_api_key` no longer have defaults: set them
-   in `tofu.auto.tfvars` before the next `tofu` command.
+3. **Private access.** `allowed_kubectl_ips` and `grafana_admin_password` no
+   longer have defaults: set them in `tofu.auto.tfvars` before the next `tofu` command.
    - List every address you use in `allowed_kubectl_ips`. It is now enforced by
      the control plane ACL; before, it only reached the nodes' firewall, so the
      API was open to everyone. If you lock yourself out, fix the list and run
      `tofu apply -target=linode_lke_cluster.gpu_cluster`, which uses the Linode
      API.
    - Argo CD syncs `gitops/vllm` as soon as it changes in Git. The model pod then
-     waits for the Secret and the volume, so the model is down until
+     waits for the new volume, so the model is down until
      `tofu apply`, and then downloads ~32 GB again, onto the new volume.
    - Grafana keeps the password stored in its volume. Change it there with
      `kubectl exec -n monitoring deploy/kube-prometheus-stack-grafana -c grafana --
      grafana cli admin reset-admin-password <new password>`.
-   - Clients must now send the API key.
 4. **Retained volumes keep billing** after their PVC is gone: Ollama's 50 Gi
    model volume (~$5/month), and the old monitoring volumes after a recreate.
    Delete the detached ones once you no longer need the data:
@@ -399,11 +392,11 @@ linode-cli volumes delete <id>
   written to state or git. Kubeconfigs and `*.tfvars` files are git-ignored.
 - The control plane ACL limits the Kubernetes API to `allowed_kubectl_ips`. A
   Linode Cloud Firewall protects the nodes and allows intra-cluster traffic.
-- The model endpoint always needs an API key. It stays private (ClusterIP
-  Gateway, optional Tailscale address) unless you set
-  `gateway_service_type = "LoadBalancer"`, which is plain HTTP: put TLS in front
-  of it before doing that.
-- `model_api_key`, the Grafana password and the Tailscale credentials are stored
+- The model endpoint has no authentication. It stays private (ClusterIP Gateway,
+  optional Tailscale address) unless you set
+  `gateway_service_type = "LoadBalancer"`; put authentication in front of it
+  before doing that.
+- The Grafana password and the Tailscale credentials are stored
   in the OpenTofu state and in Kubernetes Secrets. Protect the state file.
 - Argo CD, Grafana and Prometheus have no public endpoint; reach them with
   `kubectl port-forward`.

@@ -5,8 +5,7 @@
       "npm": "@ai-sdk/openai-compatible",
       "name": "LKE (tailnet)",
       "options": {
-        "baseURL": "{env:LKE_LLM_URL}/v1",
-        "apiKey": "{env:LKE_LLM_API_KEY}"
+        "baseURL": "{env:LKE_LLM_URL}/v1"
       },
       "models": {
         "qwen4-35b-a3b": {

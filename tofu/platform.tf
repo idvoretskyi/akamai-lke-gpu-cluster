@@ -344,6 +344,10 @@ resource "helm_release" "kserve_runtimes" {
   max_history      = 5
   timeout          = local.helm_timeout
 
+  # The provider does not notice edits to a local chart's own values.yaml. Passed
+  # explicitly, a new image tag shows up in the plan and reaches the cluster.
+  values = [file("${path.module}/charts/kserve-runtimes/values.yaml")]
+
   depends_on = [helm_release.kserve]
 }
 
@@ -409,19 +413,6 @@ resource "kubernetes_secret_v1" "model_s3" {
   }
 }
 
-# The key llama-server requires on every request except /health. The pod refuses
-# to start without this Secret, so the model is never served unauthenticated.
-resource "kubernetes_secret_v1" "model_api_key" {
-  metadata {
-    name      = "model-api-key"
-    namespace = kubernetes_namespace_v1.model.metadata[0].name
-  }
-
-  data = {
-    LLAMA_API_KEY = var.model_api_key
-  }
-}
-
 # Model weights. Outlives the pod and the GPU node (gpu-down.sh / gpu-up.sh);
 # `tofu destroy` deletes it. Owned by OpenTofu, not Argo CD, so deleting the
 # Application to free the GPU does not delete ~32 GB of downloads.
@@ -478,7 +469,6 @@ resource "helm_release" "applications" {
     helm_release.kserve_llmisvc,
     helm_release.kserve_runtimes,
     kubernetes_persistent_volume_claim_v1.model_cache,
-    kubernetes_secret_v1.model_api_key,
     kubernetes_secret_v1.model_s3,
   ]
 }
@@ -535,7 +525,8 @@ resource "helm_release" "tailscale_operator" {
 }
 
 # Straight to llama-server, not through Envoy: KServe's HTTPRoute only matches
-# the kserve.local host name, and the API key is checked by llama-server itself.
+# the kserve.local host name. llama-server has no authentication, so the tailnet
+# (and its access controls) decides who can use the model.
 resource "kubernetes_service_v1" "model_tailnet" {
   count = local.tailscale_enabled ? 1 : 0
 

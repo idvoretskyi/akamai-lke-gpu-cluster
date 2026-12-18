@@ -1,4 +1,4 @@
-# Defaults; platform.tf passes nothing else.
+# Passed by platform.tf as the release values.
 # Pinned: the plain server-cuda tag moves every day, so a pod restart could
 # bring in an untested build.
 image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13409

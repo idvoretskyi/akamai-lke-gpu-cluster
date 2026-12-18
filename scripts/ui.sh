@@ -47,8 +47,7 @@ case "${1:-}" in
       exit 1
     fi
     echo "base URL: http://localhost:8080/v1   (send header Host: qwen4-35b-a3b-vllm.kserve.local)"
-    echo "model:    qwen4-35b-a3b"
-    echo "API key:  kubectl get secret -n vllm model-api-key -o jsonpath='{.data.LLAMA_API_KEY}' | base64 -d"
+    echo "model:    qwen4-35b-a3b   (any API key)"
     ;;
   *)
     echo "usage: $0 argocd|grafana|prometheus|model" >&2

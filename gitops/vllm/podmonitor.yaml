@@ -11,8 +11,3 @@ spec:
   podMetricsEndpoints:
     - targetPort: 8080
       path: /metrics
-      # /metrics needs the API key like everything except /health.
-      authorization:
-        credentials:
-          name: model-api-key
-          key: LLAMA_API_KEY

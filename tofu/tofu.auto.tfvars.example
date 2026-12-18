@@ -1,5 +1,5 @@
 # Copy to tofu.auto.tfvars (git-ignored). OpenTofu loads *.auto.tfvars on its
-# own, so a plain `tofu apply` picks it up. Only the three values under
+# own, so a plain `tofu apply` picks it up. Only the two values under
 # "Required" must be set: the defaults give the cluster in the README.
 #
 # Linode API token: read from the default user in ~/.config/linode-cli
@@ -7,11 +7,11 @@
 
 # ─── Required ─────────────────────────────────────────────────────────────────
 
-# Every machine that runs tofu or kubectl (curl -4 https://ifconfig.me).
-allowed_kubectl_ips = ["203.0.113.10/32"]
+# Every machine that runs tofu or kubectl (curl -4 https://ifconfig.me), for
+# example ["203.0.113.10/32"].
+allowed_kubectl_ips = []
 
 grafana_admin_password = "" # at least 12 characters
-model_api_key          = "" # openssl rand -hex 32
 
 # ─── Optional ─────────────────────────────────────────────────────────────────
 
@@ -29,8 +29,8 @@ kubernetes_version = "1.36"
 # tailscale_oauth_client_id     = "..."
 # tailscale_oauth_client_secret = "..."
 
-# ClusterIP keeps the model endpoint private. LoadBalancer makes it public, over
-# plain HTTP, on a ~$10/month NodeBalancer.
+# ClusterIP keeps the unauthenticated model endpoint private. LoadBalancer
+# makes it public on a ~$10/month NodeBalancer.
 gateway_service_type = "ClusterIP"
 
 # Where Argo CD gets the model from. Fork the repo to change it; point the
