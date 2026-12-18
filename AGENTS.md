@@ -89,9 +89,19 @@ and `gitops/` are the source of truth.
 - The model is a KServe `InferenceService` (Standard mode) on the custom
   `ClusterServingRuntime` `kserve-llamacpp-cuda` (llama-server CUDA; chart
   `tofu/charts/kserve-runtimes`, installed by `helm_release.kserve_runtimes`).
-  Weights are pulled with `-hf` into a `hostPath` on the GPU node (lost on node
-  replacement); its n-gram table is mmap'd (16 GB host RAM, 12Gi pod limit).
+  Weights are pulled with `-hf` into the Block Storage PVC `model-cache`
+  (`platform.tf`, not `gitops/`, so Argo CD's prune can't delete it); its n-gram table is mmap'd (16 GB host RAM, 12Gi pod limit).
   The route is host-based: `<name>-<namespace>.kserve.local`.
+- The Kubernetes API is protected by the control plane ACL in `cluster.tf`, not by
+  the Cloud Firewall, which only covers the nodes.
+- vRAM placement is left to llama-server's `--fit` (runtime template). It gives
+  up, and the model may then not fit, if `-ngl`, `-ot`,
+  `--cpu-moe` or `--n-cpu-moe` is set anywhere. `--lazy-mode on` already keeps the
+  n-gram table off the GPU.
+- Bump `version` in `tofu/charts/kserve-runtimes/Chart.yaml` when its template
+  changes, or Helm does not upgrade the release.
+- Keep the llama.cpp image pinned to a dated tag (`server-cuda-bNNNN`, published
+  daily, not for every llama.cpp release).
 - The unused `LLMInferenceService` path (v1alpha2, llm-d) is kept installed: the controller
   runs upstream vLLM from the `ghcr.io/llm-d/llm-d-cuda` image that KServe's
   `LLMInferenceServiceConfig` presets pin, so no runtime or image is set here.
@@ -121,12 +131,11 @@ and `gitops/` are the source of truth.
   scheduler then backs off ~5 min.
 - The Envoy proxy Service is ClusterIP unless `gateway_service_type =
   "LoadBalancer"`. The model endpoint, Argo CD and Grafana have no
-  authentication suitable for the internet: keep them behind
-  `kubectl port-forward`.
+  authentication suitable for the internet: keep them behind `kubectl port-forward`.
 - `checks.tf` uses OpenTofu `check` blocks (>= 1.9) for **non-blocking**
   advisory warnings — currently: a GPU plan not offered in the chosen region,
-  a public (LoadBalancer) Gateway, and `gpu_enabled = false` (model stays
-  Pending). Warnings, not failures.
+  a public (LoadBalancer) Gateway, a Kubernetes API open to `0.0.0.0/0`, and
+  `gpu_enabled = false` (model stays Pending). Warnings, not failures.
 
 ## GPU node image (LKE)
 

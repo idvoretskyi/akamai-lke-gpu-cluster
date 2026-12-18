@@ -16,11 +16,13 @@ edit` changes are reverted: change things here and push.
 
 - `runtime: kserve-llamacpp-cuda`, `modelFormat: gguf`: the runtime (chart
   `tofu/charts/kserve-runtimes`) holds the image and default `llama-server` args.
-- `-hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS`: llama-server downloads the GGUF
-  into `HF_HOME` (the `hostPath` `/var/lib/model-cache` on the GPU node, so it
-  survives pod restarts). `UD-Q3_K_XL` is the alternative for larger contexts.
-- `--n-cpu-moe 12` and `-c 32768` override the runtime defaults so the 20.5 GB GGUF fits the 20 GB card.
+- `-hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL`: llama-server downloads the GGUF
+  into `HF_HOME` (the 50 Gi Block Storage volume `model-cache`, so it survives pod
+  restarts and GPU node replacement).
+- No `-ngl`, `-ot` or `--n-cpu-moe`: the runtime's `--fit` decides at startup how much
+  of the model fits the 20 GB card, and any of those flags turns it off.
 - Memory 4Gi/12Gi: the n-gram table is mmap'd and lives in the page cache.
+- OpenTofu creates the `model-cache` volume; without it the pod does not start.
 - Probes on `/health` :8080, with a 4 hour startup budget for the download.
 - `deploymentMode: Standard`, `Recreate` strategy, one replica: one GPU.
 - The API is served at `/v1/...` with Host `qwen4-35b-a3b-vllm.kserve.local`.
@@ -28,7 +30,20 @@ edit` changes are reverted: change things here and push.
 
 ## Swapping the model
 
-Change the `-hf` argument, commit, push. For a vLLM model, add an
+Change the `-hf` argument, commit, push. The 50 Gi volume fits one ~32 GB model
+and old files stay on it, so delete the old model first:
+
+```bash
+scripts/model-cache.sh                          # what is there, and the free space
+scripts/model-cache.sh rm models--org--name     # the name as listed
+```
+
+A running model keeps working until its pod restarts, and the space is freed only
+then. If you switched first and the new download ran out of space, run the same
+commands: they also work while the model pod is failing.
+
+Or keep both: raise `model_cache_size` in `tofu/locals.tf` and run `tofu apply`
+(a volume can grow, not shrink). For a vLLM model, add an
 `LLMInferenceService` instead (the `kserve-llmisvc-*` charts are still installed).
 
 ## Gated models

@@ -3,12 +3,13 @@
 # Synced by the Argo CD Application "vllm" (see helm_release.applications in
 # tofu/platform.tf).
 #
-# Fit on g2-gpu-rtx4000a1-s (20 GB vRAM, 16 GB host RAM): the UD-IQ4_XS GGUF
-# weights sit in vRAM; the ~11.5 GB n-gram table stays off the GPU and is
-# mmap'd from the node's local SSD (hostPath below), paged by the Linux page
-# cache. Weights are re-downloaded when the GPU node is replaced.
+# Fit on g2-gpu-rtx4000a1-s (20 GB vRAM, 16 GB host RAM): llama-server puts as many
+# of the UD-Q3_K_XL weights in vRAM as fit and leaves the remaining experts in host
+# RAM; the ~11.5 GB n-gram table stays off the GPU and is mmap'd from the
+# model-cache volume (Block Storage), paged by the Linux page
+# cache. The volume comes from tofu/platform.tf; the pod waits until it exists.
 #
-# Metrics: podmonitor.yaml. Reachable through the Gateway at /<namespace>/<name>/v1/...
+# Metrics: podmonitor.yaml. Served at /v1/... without authentication, so keep it private (README).
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:
@@ -36,33 +37,41 @@ spec:
         effect: NoSchedule
     volumes:
       - name: model-cache
-        hostPath:
-          path: /var/lib/model-cache
-          type: DirectoryOrCreate
+        persistentVolumeClaim:
+          claimName: model-cache
     model:
       modelFormat:
         name: gguf
       runtime: kserve-llamacpp-cuda
-      # Appended to the runtime's default args. UD-Q3_K_XL is the alternative
-      # if a larger context window is needed (smaller weights, more KV cache).
+      # Appended to the runtime's default args (64k context, automatic vRAM fit).
+      # Tuning notes and how to measure: README "Performance tuning".
       args:
         - -hf
-        - unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS
+        - unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL
         - --alias
         - qwen4-35b-a3b
-        # The 20.5 GB GGUF part is bigger than the 20 GB card once the KV cache
-        # and CUDA buffers are added: keep the experts of the first 12 layers
-        # on the CPU (mmap'd) and use a 32k context (overrides the runtime's -c).
-        - --n-cpu-moe
-        - "12"
-        - -c
-        - "32768"
+        # Images are processed on the CPU: slower, but leaves vRAM to the model.
+        - --no-mmproj-offload
+        # Saved prompts in host RAM. The 8 GiB default does not fit the 12Gi limit.
+        - --cache-ram
+        - "2048"
+        # The CPU limit below; the default counts all cores of the node.
+        - --threads
+        - "3"
+        # Speculative decoding with the DFlash2 drafter (~0.25 GB download). Untested
+        # here: measure with scripts/bench.sh before and after enabling it.
+        # - --spec-type
+        # - draft-dflash2
+        # - --spec-draft-n-max
+        # - "7"
       env:
         - name: HF_HOME
           value: /root/.cache/huggingface
       volumeMounts:
         - name: model-cache
           mountPath: /root/.cache/huggingface
+          # Keeps the volume's lost+found out of the cache directory.
+          subPath: huggingface
       resources:
         requests:
           cpu: "2"
@@ -72,7 +81,7 @@ spec:
           cpu: "3"
           memory: 12Gi
           nvidia.com/gpu: "1"
-      # First start downloads ~32 GB (20.5 GB weights + 11.5 GB n-gram table) from
+      # First start downloads ~31 GB (19.4 GB weights + 11.5 GB n-gram table) from
       # Hugging Face, which can be slow (a few MB/s): allow 4 hours.
       startupProbe:
         httpGet:

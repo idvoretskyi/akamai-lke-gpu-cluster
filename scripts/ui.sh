@@ -6,7 +6,7 @@
 #   argocd      http://localhost:8081            user admin
 #   grafana     http://localhost:3000            user admin
 #   prometheus  http://localhost:9090
-#   model       http://localhost:8080/openai/v1  the OpenAI-compatible API, for
+#   model       http://localhost:8080/v1         the OpenAI-compatible API, for
 #               your own client (scripts/chat.sh needs none of this)
 set -euo pipefail
 
@@ -39,14 +39,8 @@ case "${1:-}" in
     ns=monitoring target=svc/kube-prometheus-stack-prometheus from=9090 to=9090
     ;;
   model)
-    ns=envoy-gateway-system from=8080 to=80
-    target=$(kubectl get svc -n "$ns" \
-      -l gateway.envoyproxy.io/owning-gateway-name=kserve-ingress-gateway -o name | head -n1)
-    if [ -z "$target" ]; then
-      echo "No Envoy service for the model Gateway. Is the cluster up? (scripts/status.sh)" >&2
-      exit 1
-    fi
-    echo "base URL: http://localhost:8080/v1   (send header Host: qwen4-35b-a3b-vllm.kserve.local)"
+    ns=vllm target=deploy/qwen4-35b-a3b-predictor from=8080 to=8080
+    echo "base URL: http://localhost:8080/v1"
     echo "model:    qwen4-35b-a3b   (any API key)"
     ;;
   *)

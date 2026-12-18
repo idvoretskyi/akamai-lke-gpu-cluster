@@ -42,6 +42,8 @@ locals {
   model_s3_endpoint       = "de-fra-1.linodeobjects.com" # Object Storage endpoint of the weights bucket
   gitops_path             = "gitops/vllm"
   inference_service       = "qwen4-35b-a3b"
+  model_cache_claim       = "model-cache" # PVC name used in gitops/vllm/inferenceservice.yaml
+  model_cache_size        = "50Gi"        # ~$5/month; fits one ~32 GB model
   prometheus_retention    = "7d"
   prometheus_storage_size = "15Gi" # ~$1.50/month
   grafana_storage_size    = "5Gi"  # ~$0.50/month
