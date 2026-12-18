@@ -17,13 +17,14 @@ IMAGE=busybox:1.37
 script='set -e
 cd /cache
 if [ -n "$1" ]; then
-  found=$(find . -maxdepth 2 -type d -name "$1")
-  [ -n "$found" ] || { echo "not found: $1"; exit 1; }
-  rm -rf "$found"
+  # Matches the model itself and its lock directory in .locks/.
+  [ -n "$(find . -maxdepth 2 -type d -name "$1")" ] || { echo "not found: $1"; exit 1; }
+  find . -maxdepth 2 -type d -name "$1" -prune -exec rm -rf {} +
+  [ -z "$(find . -maxdepth 2 -type d -name "$1")" ] || { echo "could not delete $1"; exit 1; }
   echo "deleted $1"
 fi
 echo "models:"
-find . -maxdepth 2 -type d -name "models--*" -exec du -sh {} \;
+find . -maxdepth 2 -type d -name "models--*" ! -path "./.locks/*" -exec du -sh {} \;
 echo "volume:"
 df -h /cache'
 
@@ -43,7 +44,14 @@ case "${1:-}" in
     ;;
 esac
 
-overrides=$(jq -n --arg image "$IMAGE" --arg script "$script" --arg name "$name" '{
+# The volume attaches to one node at a time: use the node of the pod that has it,
+# else any GPU node.
+node=$(kubectl get pods -n "$NAMESPACE" -o json | jq -r '[.items[]
+  | select(.status.phase == "Running" or .status.phase == "Pending")
+  | select(any(.spec.volumes[]?; .persistentVolumeClaim.claimName == "model-cache"))
+  | .spec.nodeName // empty] | first // empty')
+
+overrides=$(jq -n --arg node "$node" --arg image "$IMAGE" --arg script "$script" --arg name "$name" '{
   spec: {
     nodeSelector: {"nodepool.lke/role": "gpu"},
     tolerations: [{key: "nvidia.com/gpu", operator: "Exists", effect: "NoSchedule"}],
@@ -54,7 +62,7 @@ overrides=$(jq -n --arg image "$IMAGE" --arg script "$script" --arg name "$name"
     }],
     volumes: [{name: "cache", persistentVolumeClaim: {claimName: "model-cache"}}]
   }
-}')
+} | if $node != "" then .spec.nodeName = $node else . end')
 
 kubectl run "model-cache-$RANDOM" -n "$NAMESPACE" --image="$IMAGE" --restart=Never \
   --rm --attach --quiet --pod-running-timeout=3m --overrides="$overrides"
