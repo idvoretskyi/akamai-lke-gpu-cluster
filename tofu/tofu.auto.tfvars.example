@@ -24,11 +24,6 @@ kubernetes_version = "1.36"
 # gpu_enabled      = true                # false removes the GPU pool (stops ~$0.52/hr)
 # system_node_type = "g6-standard-4"      # hosts the platform; 8 GB, ~$48/month
 
-# Private HTTPS address for the model on your tailnet (README "Private access
-# over Tailscale"). Set both, or neither.
-# tailscale_oauth_client_id     = "..."
-# tailscale_oauth_client_secret = "..."
-
 # ClusterIP keeps the unauthenticated model endpoint private. LoadBalancer
 # makes it public on a ~$10/month NodeBalancer.
 gateway_service_type = "ClusterIP"

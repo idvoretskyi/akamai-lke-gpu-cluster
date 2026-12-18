@@ -17,8 +17,7 @@ are done.
 
 ```text
                        ┌──────────────────────── LKE cluster ────────────────────────┐
- you ── Tailscale ────►│ system pool (g6-standard-4)          GPU pool (RTX 4000 Ada) │
-   or kubectl          │  Tailscale proxy (optional) ────────► llama-server           │
+ you ── kubectl ──────►│ system pool (g6-standard-4)          GPU pool (RTX 4000 Ada) │
    port-forward        │                                      taint nvidia.com/gpu    │
                        │  Envoy Gateway ── Gateway ─HTTPRoute─► InferenceService    │
                        │  (Gateway API)   kserve-ingress-       "qwen4-35b-a3b"       │
@@ -37,7 +36,6 @@ are done.
 | Infrastructure | LKE cluster, node pools, Cloud Firewall | Akamai | OpenTofu |
 | GPU | [HAMi](https://project-hami.io/) (device plugin, scheduler, GPU metrics) | CNCF sandbox | OpenTofu |
 | Ingress | [Envoy Gateway](https://gateway.envoyproxy.io/) + Gateway API | CNCF (Envoy) / Kubernetes SIG | OpenTofu |
-| Private access | [Tailscale operator](https://tailscale.com/docs/kubernetes-operator) (optional) | Tailscale | OpenTofu |
 | Serving | [KServe](https://kserve.github.io/website/) Standard mode (`InferenceService` and `LLMInferenceService`) + [cert-manager](https://cert-manager.io/) | CNCF incubating / graduated | OpenTofu |
 | Inference engine | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` (CUDA) via the custom `ClusterServingRuntime` `kserve-llamacpp-cuda` ([`tofu/charts/kserve-runtimes`](tofu/charts/kserve-runtimes/)) | ggml-org | KServe |
 | Model | `InferenceService` `qwen4-35b-a3b` serving `unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL` | | **Argo CD** (`gitops/vllm`) |
@@ -127,57 +125,24 @@ They are plain bash around `kubectl`, `curl` and `jq`; read them, they are short
 
 The endpoint is OpenAI-compatible. `chat.sh` opens a throwaway port-forward for
 one request; for your own client, keep one open with `scripts/ui.sh model` and
-use base URL `http://localhost:8080/v1` with header `Host: qwen4-35b-a3b-vllm.kserve.local`,
+use base URL `http://localhost:8080/v1`,
 model `qwen4-35b-a3b` and any API key.
 
-## Private access over Tailscale
+## Using the model from your tools
 
-Optional. Gives the model a stable HTTPS address that only devices on your
-[Tailscale](https://tailscale.com) network can reach, so laptops, phones and
-other servers need no `kubectl`. Nothing is exposed to the internet.
+`scripts/ui.sh model` keeps the model's API open on `http://localhost:8080/v1` of
+the machine it runs on, straight to the model and without the `Host` header that
+the Gateway needs. It stops when you press Ctrl-C.
 
-1. In the Tailscale admin console, enable MagicDNS and HTTPS certificates, and
-   add the operator's tags to the access controls:
+For [OpenCode](https://opencode.ai), leave it running and use the example config
+in a second terminal, in the project you want to work on:
 
-   ```json
-   "tagOwners": {
-     "tag:k8s-operator": [],
-     "tag:k8s": ["tag:k8s-operator"]
-   }
-   ```
+```bash
+OPENCODE_CONFIG=/path/to/akamai-lke-gpu-cluster/examples/opencode/opencode.json opencode
+```
 
-2. Create an OAuth client with write access to **Services**, **Devices / Core**
-   and **Auth Keys**, with the tag `tag:k8s-operator`.
-3. Put its ID and secret in `tofu.auto.tfvars` as `tailscale_oauth_client_id`
-   and `tailscale_oauth_client_secret`, and run `tofu apply`.
-4. Get the address and try it from a device on the tailnet. Use the host name that
-   the first command prints, here and in the clients below: Tailscale picks another
-   one if `lke-llm` is already taken on your tailnet. The first request
-   can take a while, because the certificate is issued then:
-
-   ```bash
-   kubectl get ingress -n vllm
-   curl -s https://lke-llm.<tailnet>.ts.net/v1/models
-   ```
-
-The model has no login of its own: every device your access controls let reach
-`tag:k8s` can use it. If other people share your tailnet, restrict that tag.
-
-To switch to a different OAuth client later, comment out both values and apply,
-then set the new ones and apply again. Tailscale requires reinstalling the
-operator for this; updating the Secret alone is not enough.
-
-The path goes straight to llama-server, not through Envoy,
-because KServe's route only matches the `kserve.local` host name.
-
-### Clients
-
-- **[OpenCode](examples/opencode/opencode.json):** set `LKE_LLM_URL`
-  (`https://lke-llm.<tailnet>.ts.net`) and point `OPENCODE_CONFIG` at the file.
-- **[Open WebUI](examples/open-webui/compose.yaml):** for phones and browsers.
-  Run it on an always-on machine on the tailnet rather than in this cluster: the
-  system node has little memory to spare, and chat history then survives
-  `tofu destroy`.
+It makes the private model the default. Hosted models you have set up stay
+available, but only if you select them.
 
 ## Performance tuning
 
@@ -262,7 +227,6 @@ as chart versions, CIDRs, volume sizes and tags, is an opinionated default in
 | `model_s3_access_key`, `model_s3_secret_key` | empty | read-only key for the weights bucket (see "Cost") |
 | `system_node_type` | `g6-standard-4` | 8 GB; must differ from `gpu_node_type` |
 | `allowed_kubectl_ips` | **required** | who can reach the Kubernetes API (control plane ACL) |
-| `tailscale_oauth_client_id`, `tailscale_oauth_client_secret` | empty | set both for private access over Tailscale |
 | `gateway_service_type` | `ClusterIP` | `LoadBalancer` = public, unauthenticated NodeBalancer |
 | `gitops_repo_url`, `gitops_target_revision` | this repo, `main` | where Argo CD gets the model |
 | `grafana_admin_password` | **required** | at least 12 characters |
@@ -391,7 +355,7 @@ done
    new default in place fails when Helm patches Grafana's PVC. Either recreate
    (`tofu destroy`, then `tofu apply`) or set `monitoring_storage_class =
    "linode-block-storage-retain"` in `tofu.auto.tfvars`.
-3. **Private access.** `allowed_kubectl_ips` and `grafana_admin_password` no
+3. **API access and model volume.** `allowed_kubectl_ips` and `grafana_admin_password` no
    longer have defaults: set them in `tofu.auto.tfvars` before the next `tofu` command.
    - List every address you use in `allowed_kubectl_ips`. It is now enforced by
      the control plane ACL; before, it only reached the nodes' firewall, so the
@@ -419,12 +383,10 @@ linode-cli volumes delete <id>
   written to state or git. Kubeconfigs and `*.tfvars` files are git-ignored.
 - The control plane ACL limits the Kubernetes API to `allowed_kubectl_ips`. A
   Linode Cloud Firewall protects the nodes and allows intra-cluster traffic.
-- The model endpoint has no authentication. It stays private (ClusterIP Gateway,
-  optional Tailscale address) unless you set
-  `gateway_service_type = "LoadBalancer"`; put authentication in front of it
+- The model endpoint has no authentication. It stays private (ClusterIP Gateway)
+  unless you set `gateway_service_type = "LoadBalancer"`; put authentication in front of it
   before doing that.
-- The Grafana password and the Tailscale credentials are stored
-  in the OpenTofu state and in Kubernetes Secrets. Protect the state file.
+- The Grafana password is stored in the OpenTofu state. Protect the state file.
 - Argo CD, Grafana and Prometheus have no public endpoint; reach them with
   `kubectl port-forward`.
 
@@ -442,7 +404,7 @@ linode-cli volumes delete <id>
 │   ├── scripts/merge-kubeconfig.sh              # run by tofu apply
 │   └── tofu.auto.tfvars.example
 ├── gitops/vllm/             # the model: synced by Argo CD
-├── examples/                # client configs: OpenCode, Open WebUI
+├── examples/                # client config: OpenCode
 ├── scripts/                 # status, chat, bench, ui, gpu-test (plain bash)
 ├── AGENTS.md  CLAUDE.md     # contributor / agent notes (CLAUDE.md points at AGENTS.md)
 └── .github/                 # CI and Dependabot

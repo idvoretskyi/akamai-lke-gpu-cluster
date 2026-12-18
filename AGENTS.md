@@ -94,10 +94,6 @@ and `gitops/` are the source of truth.
   The route is host-based: `<name>-<namespace>.kserve.local`.
 - The Kubernetes API is protected by the control plane ACL in `cluster.tf`, not by
   the Cloud Firewall, which only covers the nodes.
-- Tailscale resources have `count` on `local.tailscale_enabled` (both
-  `tailscale_oauth_*` set). Its Ingress targets its own Service, because KServe's
-  HTTPRoute only matches the `kserve.local` host. Keep the Ingress dependent on
-  the operator release, or destroy leaves its finalizer and tailnet device behind.
 - vRAM placement is left to llama-server's `--fit` (runtime template). It gives
   up, and the model may then not fit, if `-ngl`, `-ot`,
   `--cpu-moe` or `--n-cpu-moe` is set anywhere. `--lazy-mode on` already keeps the
@@ -135,8 +131,7 @@ and `gitops/` are the source of truth.
   scheduler then backs off ~5 min.
 - The Envoy proxy Service is ClusterIP unless `gateway_service_type =
   "LoadBalancer"`. The model endpoint, Argo CD and Grafana have no
-  authentication suitable for the internet: keep them behind `kubectl port-forward` or
-  Tailscale.
+  authentication suitable for the internet: keep them behind `kubectl port-forward`.
 - `checks.tf` uses OpenTofu `check` blocks (>= 1.9) for **non-blocking**
   advisory warnings — currently: a GPU plan not offered in the chosen region,
   a public (LoadBalancer) Gateway, a Kubernetes API open to `0.0.0.0/0`, and

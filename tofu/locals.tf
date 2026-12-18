@@ -44,8 +44,6 @@ locals {
   inference_service       = "qwen4-35b-a3b"
   model_cache_claim       = "model-cache" # PVC name used in gitops/vllm/inferenceservice.yaml
   model_cache_size        = "50Gi"        # ~$5/month; fits one ~32 GB model
-  tailscale_enabled       = var.tailscale_oauth_client_id != ""
-  tailnet_hostname        = "lke-llm" # https://lke-llm.<tailnet>.ts.net
   prometheus_retention    = "7d"
   prometheus_storage_size = "15Gi" # ~$1.50/month
   grafana_storage_size    = "5Gi"  # ~$0.50/month
@@ -60,7 +58,6 @@ locals {
     envoy_gateway         = "v1.9.2"
     kserve                = "v0.21.0"
     argo_cd               = "10.10.5"
-    tailscale_operator    = "1.106.6"
   }
 }
 

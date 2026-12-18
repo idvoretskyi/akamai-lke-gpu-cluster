@@ -54,8 +54,12 @@ run() { # run <label> <max tokens>; prompt on stdin
 echo
 echo "vRAM:"
 kubectl exec -n "$NAMESPACE" "$DEPLOY" -- nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader
-echo "host memory of the pod (working set; leaves out idle page cache, which also counts towards the limit):"
-kubectl top pod -n "$NAMESPACE" --no-headers || true
+echo "host memory of the pod (total counts towards its limit; file is page cache, mostly weights):"
+# shellcheck disable=SC2016 # expands inside the container
+kubectl exec -n "$NAMESPACE" "$DEPLOY" -- sh -c '
+  cd /sys/fs/cgroup && echo "total $(cat memory.current) limit $(cat memory.max)" && grep -E "^(anon|file) " memory.stat' |
+  awk '/^total/ { printf "total %.1f GiB of %.1f GiB\n", $2 / 2^30, $4 / 2^30; next }
+       { printf "%s %.1f GiB\n", $1, $2 / 2^30 }'
 echo
 echo "How much of the model is on the GPU:"
 kubectl logs -n "$NAMESPACE" "$DEPLOY" | grep -iE 'model buffer size|offloaded .* layers|failed to fit' || true

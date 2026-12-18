@@ -25,7 +25,7 @@ check "gpu_pool_present" {
 check "public_gateway_with_open_api" {
   assert {
     condition     = var.gateway_service_type != "LoadBalancer"
-    error_message = "gateway_service_type = LoadBalancer exposes the model endpoint on a public NodeBalancer with no authentication. Anyone who finds the IP can use the GPU. Prefer Tailscale (README 'Private access over Tailscale')."
+    error_message = "gateway_service_type = LoadBalancer exposes the model endpoint on a public NodeBalancer with no authentication. Anyone who finds the IP can use the GPU."
   }
 }
 

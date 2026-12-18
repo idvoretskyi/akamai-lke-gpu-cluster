@@ -89,7 +89,6 @@ output "next_steps" {
     ../scripts/ui.sh argocd       # Argo CD UI on http://localhost:8081 (prints the password)
     ../scripts/ui.sh grafana      # Grafana on http://localhost:3000 (user admin)
     ../scripts/ui.sh prometheus   # Prometheus on http://localhost:9090
-    kubectl get ingress -n vllm   # tailnet address (when Tailscale is configured)
     ../scripts/gpu-test.sh        # raw nvidia-smi; needs the GPU free (see README)
   EOT
 }

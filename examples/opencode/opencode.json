@@ -5,9 +5,9 @@
   "provider": {
     "lke-llm": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "LKE (tailnet)",
+      "name": "LKE (port-forward)",
       "options": {
-        "baseURL": "{env:LKE_LLM_URL}/v1"
+        "baseURL": "http://localhost:8080/v1"
       },
       "models": {
         "qwen4-35b-a3b": {

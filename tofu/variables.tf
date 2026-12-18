@@ -112,26 +112,6 @@ variable "grafana_admin_password" {
   }
 }
 
-# ─── Tailscale (optional) ─────────────────────────────────────────────────────
-
-variable "tailscale_oauth_client_id" {
-  description = "OAuth client ID for the Tailscale operator, which gives the model a private HTTPS address on your tailnet (README 'Private access over Tailscale'). Leave both tailscale_oauth_* values empty to skip the operator and use kubectl port-forward only."
-  type        = string
-  default     = ""
-}
-
-variable "tailscale_oauth_client_secret" {
-  description = "OAuth client secret matching tailscale_oauth_client_id."
-  type        = string
-  default     = ""
-  sensitive   = true
-
-  validation {
-    condition     = (var.tailscale_oauth_client_id == "") == (var.tailscale_oauth_client_secret == "")
-    error_message = "Set both tailscale_oauth_client_id and tailscale_oauth_client_secret, or neither."
-  }
-}
-
 # ─── GitOps ───────────────────────────────────────────────────────────────────
 
 variable "gitops_repo_url" {
