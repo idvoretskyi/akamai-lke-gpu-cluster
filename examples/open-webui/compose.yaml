@@ -18,6 +18,7 @@ services:
       HOST: 127.0.0.1
       PORT: "3000"
       ENABLE_OLLAMA_API: "false"
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set it in .env, see env.example}
     volumes:
       - open-webui:/app/backend/data
     restart: unless-stopped

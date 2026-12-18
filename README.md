@@ -150,7 +150,9 @@ other servers need no `kubectl`. Nothing is exposed to the internet.
    and **Auth Keys**, with the tag `tag:k8s-operator`.
 3. Put its ID and secret in `tofu.auto.tfvars` as `tailscale_oauth_client_id`
    and `tailscale_oauth_client_secret`, and run `tofu apply`.
-4. Get the address and try it from a device on the tailnet. The first request
+4. Get the address and try it from a device on the tailnet. Use the host name that
+   the first command prints, here and in the clients below: Tailscale picks another
+   one if `lke-llm` is already taken on your tailnet. The first request
    can take a while, because the certificate is issued then:
 
    ```bash

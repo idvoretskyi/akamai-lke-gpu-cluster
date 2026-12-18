@@ -54,7 +54,7 @@ run() { # run <label> <max tokens>; prompt on stdin
 echo
 echo "vRAM:"
 kubectl exec -n "$NAMESPACE" "$DEPLOY" -- nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader
-echo "host memory of the pod (page cache counts towards the limit):"
+echo "host memory of the pod (working set; leaves out idle page cache, which also counts towards the limit):"
 kubectl top pod -n "$NAMESPACE" --no-headers || true
 echo
 echo "How much of the model is on the GPU:"
