@@ -2,7 +2,7 @@
 # See what is on the model volume, and free space before or after switching
 # models. Uses a small temporary pod, so it also works when the model pod can't
 # start because the volume is full. Needs the GPU node, where the volume is
-# attached, but not the GPU.
+# attached, but not the GPU. Don't delete a model that is being downloaded.
 #
 # Usage:   scripts/model-cache.sh                        # list models and free space
 #          scripts/model-cache.sh rm models--org--name   # delete one downloaded model
@@ -24,7 +24,7 @@ if [ -n "$1" ]; then
   echo "deleted $1"
 fi
 echo "models:"
-find . -mindepth 1 -maxdepth 1 -type d -name "models--*" -exec du -sh {} \;
+for d in models--*; do [ ! -d "$d" ] || du -sh "$d"; done
 echo "volume:"
 df -h /cache'
 

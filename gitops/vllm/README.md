@@ -38,8 +38,8 @@ scripts/model-cache.sh                          # what is there, and the free sp
 scripts/model-cache.sh rm models--org--name     # the name as listed
 ```
 
-A running model keeps working until its pod restarts, and the space is freed only
-then. If you switched first and the new download ran out of space, run the same
+Don't delete a model that is being downloaded. A running model keeps working
+until its pod restarts, and the space is freed only then. If you switched first and the new download ran out of space, run the same
 commands: they also work while the model pod is failing.
 
 Or keep both: raise `model_cache_size` in `tofu/locals.tf` and run `tofu apply`
