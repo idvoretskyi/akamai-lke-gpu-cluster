@@ -13,16 +13,18 @@ NAMESPACE="${NAMESPACE:-vllm}"
 IMAGE=busybox:1.37
 
 # $1: model directory to delete, or empty
+# The runtime sets LLAMA_CACHE to the volume's cache directory, so models and
+# .locks sit at its root, not under hub/ as with HF_HOME alone.
 # shellcheck disable=SC2016 # expands inside the pod
 script='set -e
 cd /cache
 if [ -n "$1" ]; then
-  [ -d "hub/$1" ] || { echo "not found: $1"; exit 1; }
-  rm -rf "hub/$1" "hub/.locks/$1"
+  [ -d "$1" ] || { echo "not found: $1"; exit 1; }
+  rm -rf "$1" ".locks/$1"
   echo "deleted $1"
 fi
 echo "models:"
-[ ! -d hub ] || find hub -mindepth 1 -maxdepth 1 -type d -name "models--*" -exec du -sh {} \;
+find . -mindepth 1 -maxdepth 1 -type d -name "models--*" -exec du -sh {} \;
 echo "volume:"
 df -h /cache'
 

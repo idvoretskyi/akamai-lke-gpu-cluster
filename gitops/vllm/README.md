@@ -17,8 +17,8 @@ edit` changes are reverted: change things here and push.
 - `runtime: kserve-llamacpp-cuda`, `modelFormat: gguf`: the runtime (chart
   `tofu/charts/kserve-runtimes`) holds the image and default `llama-server` args.
 - `-hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL`: llama-server downloads the GGUF
-  into `HF_HOME` (the 50 Gi Block Storage volume `model-cache`, so it survives pod
-  restarts and GPU node replacement).
+  into `LLAMA_CACHE` (set by the runtime, on the 50 Gi Block Storage volume
+  `model-cache`, so it survives pod restarts and GPU node replacement).
 - No `-ngl`, `-ot` or `--n-cpu-moe`: the runtime's `--fit` decides at startup how much
   of the model fits the 20 GB card, and any of those flags turns it off.
 - Memory 4Gi/12Gi: the n-gram table is mmap'd and lives in the page cache.
