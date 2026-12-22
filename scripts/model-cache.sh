@@ -17,14 +17,12 @@ IMAGE=busybox:1.37
 script='set -e
 cd /cache
 if [ -n "$1" ]; then
-  # Matches the model itself and its lock directory in .locks/.
-  [ -n "$(find . -maxdepth 2 -type d -name "$1")" ] || { echo "not found: $1"; exit 1; }
-  find . -maxdepth 2 -type d -name "$1" -prune -exec rm -rf {} +
-  [ -z "$(find . -maxdepth 2 -type d -name "$1")" ] || { echo "could not delete $1"; exit 1; }
+  [ -d "hub/$1" ] || { echo "not found: $1"; exit 1; }
+  rm -rf "hub/$1" "hub/.locks/$1"
   echo "deleted $1"
 fi
 echo "models:"
-find . -maxdepth 2 -type d -name "models--*" ! -path "./.locks/*" -exec du -sh {} \;
+[ ! -d hub ] || find hub -mindepth 1 -maxdepth 1 -type d -name "models--*" -exec du -sh {} \;
 echo "volume:"
 df -h /cache'
 

@@ -260,7 +260,7 @@ the GPU node.
 | NodeBalancer (only with `gateway_service_type = "LoadBalancer"`) | ~$10/month |
 
 About $435/month if left running; billing stops when the cluster is
-destroyed. Costs are approximate, see
+destroyed, except for retained volumes (see below). Costs are approximate, see
 [Linode pricing](https://www.linode.com/pricing/).
 
 ```bash
@@ -276,8 +276,9 @@ scripts/gpu-down.sh   # gpu_enabled=false
 scripts/gpu-up.sh     # gpu_enabled=true, waits for the model to be Ready
 ```
 
-All volumes use the `linode-block-storage` class, so `tofu destroy` deletes them
-too, the model weights included. `gpu-down.sh` keeps them.
+`tofu destroy` deletes the model volume and, by default, the monitoring volumes.
+With `monitoring_storage_class = "linode-block-storage-retain"` the monitoring
+volumes stay and keep billing. `gpu-down.sh` keeps all volumes.
 
 ### Model weights in Object Storage
 
