@@ -89,8 +89,8 @@ and `gitops/` are the source of truth.
 - The model is a KServe `InferenceService` (Standard mode) on the custom
   `ClusterServingRuntime` `kserve-llamacpp-cuda` (llama-server CUDA; chart
   `tofu/charts/kserve-runtimes`, installed by `helm_release.kserve_runtimes`).
-  Weights are pulled with `-hf` into the Block Storage PVC `model-cache`
-  (`platform.tf`, not `gitops/`, so Argo CD's prune can't delete it); its n-gram table is mmap'd (16 GB host RAM, 12Gi pod limit).
+  Weights are pulled with `-hf` into a `hostPath` on the GPU node (lost on node
+  replacement); its n-gram table is mmap'd (16 GB host RAM, 12Gi pod limit).
   The route is host-based: `<name>-<namespace>.kserve.local`.
 - The Kubernetes API is protected by the control plane ACL in `cluster.tf`, not by
   the Cloud Firewall, which only covers the nodes.

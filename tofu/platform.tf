@@ -413,33 +413,6 @@ resource "kubernetes_secret_v1" "model_s3" {
   }
 }
 
-# Model weights. Outlives the pod and the GPU node (gpu-down.sh / gpu-up.sh);
-# `tofu destroy` deletes it. Owned by OpenTofu, not Argo CD, so deleting the
-# Application to free the GPU does not delete ~32 GB of downloads.
-resource "kubernetes_persistent_volume_claim_v1" "model_cache" {
-  metadata {
-    name      = local.model_cache_claim
-    namespace = kubernetes_namespace_v1.model.metadata[0].name
-  }
-
-  spec {
-    access_modes       = ["ReadWriteOnce"]
-    storage_class_name = "linode-block-storage"
-    resources {
-      requests = {
-        storage = local.model_cache_size
-      }
-    }
-  }
-
-  # May stay unbound until the model pod is scheduled.
-  wait_until_bound = false
-
-  # On an upgrade the pod waits for this claim, so creating it last makes sure the
-  # pod starts with the updated runtime arguments.
-  depends_on = [helm_release.kserve_runtimes]
-}
-
 # The bootstrap Application (a custom resource, hence a local chart, as above).
 # It carries Argo CD's resources finalizer, so destroying this release deletes
 # the InferenceService it synced. That is why it depends on KServe: on
@@ -472,7 +445,6 @@ resource "helm_release" "applications" {
     helm_release.argo_cd,
     helm_release.kserve_llmisvc,
     helm_release.kserve_runtimes,
-    kubernetes_persistent_volume_claim_v1.model_cache,
     kubernetes_secret_v1.model_s3,
   ]
 }

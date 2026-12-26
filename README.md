@@ -63,12 +63,12 @@ the model is a Git commit, not a `tofu apply`.
 - **How Qwen4 fits `g2-gpu-rtx4000a1-s`** (20 GB vRAM, 16 GB host RAM). The
   `UD-Q3_K_XL` weights (19.4 GB file) go on the GPU as far as they fit:
   `--fit` measures the free vRAM at startup and leaves the remaining MoE experts
-  in host RAM. The ~11.5 GB n-gram table (second file) is memory-mapped from a
-  Block Storage volume (PVC `model-cache`, mounted at `/root/.cache/huggingface`,
-  also `HF_HOME`) and paged in by the Linux page cache, so the pod needs only
+  in host RAM. The ~11.5 GB n-gram table (second file) is memory-mapped from the
+  node's local SSD (`hostPath` `/var/lib/model-cache`, mounted at
+  `/root/.cache/huggingface`, also `HF_HOME`) and paged in by the Linux page cache, so the pod needs only
   4Gi requested / 12Gi limit. The first start downloads ~32 GB from Hugging Face and can take
-  well over an hour when Hugging Face throttles (a single stream was ~2 MB/s; parallel ranged `curl`s inside the pod were far faster); the volume survives pod restarts and GPU node
-  replacement (`gpu-down.sh`/`gpu-up.sh`), but not `tofu destroy`.
+  well over an hour when Hugging Face throttles (a single stream was ~2 MB/s; parallel ranged `curl`s inside the pod were far faster); the cache survives pod restarts, but is lost when the GPU
+  node is replaced (`gpu-down.sh`/`gpu-up.sh`, `tofu destroy`).
 - **GPU layer.** HAMi advertises the card and schedules GPU pods. It runs with
   `deviceSplitCount: 1` (whole card); raise it to share the GPU.
 - **Private by default.** The Envoy proxy behind the Gateway is a ClusterIP
@@ -116,7 +116,6 @@ scripts/chat.sh "What is the Gateway API?"
 |---|---|
 | `scripts/status.sh` | nodes, model, Argo CD app, gateway, and any unhealthy pod |
 | `scripts/chat.sh "prompt"` | opens a port-forward to the private Gateway, asks the model, closes it |
-| `scripts/model-cache.sh` | lists the downloaded models on the volume, or deletes one to make room |
 | `scripts/bench.sh` | measures decode and prompt speed, and the memory in use |
 | `scripts/ui.sh argocd\|grafana\|prometheus\|model` | UI or the model API on localhost (login printed); Ctrl-C to stop |
 | `scripts/gpu-test.sh` | raw `nvidia-smi` in a CUDA pod (needs a free GPU, see Scheduling) |
@@ -182,8 +181,6 @@ self-heal. To serve something else:
    anonymously, so it must be public, or add repo credentials to Argo CD).
 2. Edit [`gitops/vllm/inferenceservice.yaml`](gitops/vllm/inferenceservice.yaml):
    the `-hf <org>/<repo>:<quant>` argument (any GGUF that fits the 20 GB card).
-   The volume fits one model of this size, so delete the old one first with
-   `scripts/model-cache.sh` ([details](gitops/vllm/README.md#swapping-the-model)).
 3. Commit and push. Argo CD recreates the model pod with the new model
    (it polls Git about every 3 minutes; watch with `scripts/status.sh`).
 
@@ -256,10 +253,10 @@ the GPU node.
 |---|---|
 | GPU node (`g2-gpu-rtx4000a1-s`) | ~$0.52/hr (~$380/month) |
 | System node (`g6-standard-4`) | ~$48/month |
-| Volumes (model 50 Gi, Prometheus 15 Gi, Grafana 5 Gi) | ~$7/month |
+| Volumes (Prometheus 15 Gi, Grafana 5 Gi) | ~$2/month |
 | NodeBalancer (only with `gateway_service_type = "LoadBalancer"`) | ~$10/month |
 
-About $435/month if left running; billing stops when the cluster is
+About $430/month if left running; billing stops when the cluster is
 destroyed, except for retained volumes (see below). Costs are approximate, see
 [Linode pricing](https://www.linode.com/pricing/).
 
@@ -276,9 +273,10 @@ scripts/gpu-down.sh   # gpu_enabled=false
 scripts/gpu-up.sh     # gpu_enabled=true, waits for the model to be Ready
 ```
 
-`tofu destroy` deletes the model volume and, by default, the monitoring volumes.
-With `monitoring_storage_class = "linode-block-storage-retain"` the monitoring
-volumes stay and keep billing. `gpu-down.sh` keeps all volumes.
+`tofu destroy` deletes the monitoring volumes by default. With
+`monitoring_storage_class = "linode-block-storage-retain"` they stay and keep
+billing. Model weights live on the GPU node's local SSD (`hostPath`), so they
+survive pod restarts but not node replacement.
 
 ### Model weights in Object Storage
 
@@ -359,16 +357,15 @@ done
    new default in place fails when Helm patches Grafana's PVC. Either recreate
    (`tofu destroy`, then `tofu apply`) or set `monitoring_storage_class =
    "linode-block-storage-retain"` in `tofu.auto.tfvars`.
-3. **API access and model volume.** `allowed_kubectl_ips` and `grafana_admin_password` no
+3. **API access and model.** `allowed_kubectl_ips` and `grafana_admin_password` no
    longer have defaults: set them in `tofu.auto.tfvars` before the next `tofu` command.
    - List every address you use in `allowed_kubectl_ips`. It is now enforced by
      the control plane ACL; before, it only reached the nodes' firewall, so the
      API was open to everyone. If you lock yourself out, fix the list and run
      `tofu apply -target=linode_lke_cluster.gpu_cluster`, which uses the Linode
      API.
-   - Argo CD syncs `gitops/vllm` as soon as it changes in Git. The model pod then
-     waits for the new volume, so the model is down until
-     `tofu apply`, and then downloads ~32 GB again, onto the new volume.
+   - Argo CD syncs `gitops/vllm` as soon as it changes in Git, and the model pod
+     restarts and downloads the new build (~19 GB) before it serves again.
    - Grafana keeps the password stored in its volume. Change it there with
      `kubectl exec -n monitoring deploy/kube-prometheus-stack-grafana -c grafana --
      grafana cli admin reset-admin-password <new password>`.
@@ -409,7 +406,7 @@ linode-cli volumes delete <id>
 │   └── tofu.auto.tfvars.example
 ├── gitops/vllm/             # the model: synced by Argo CD
 ├── examples/                # client config: OpenCode
-├── scripts/                 # status, chat, bench, model-cache, ui, gpu-test (plain bash)
+├── scripts/                 # status, chat, bench, ui, gpu-test (plain bash)
 ├── AGENTS.md  CLAUDE.md     # contributor / agent notes (CLAUDE.md points at AGENTS.md)
 └── .github/                 # CI and Dependabot
 ```
