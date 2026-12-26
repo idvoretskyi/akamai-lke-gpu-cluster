@@ -40,3 +40,6 @@ kubeconfig*.yaml
 # Local AI-assistant state
 .claude/
 .opencode/
+
+# Client examples
+examples/**/.env

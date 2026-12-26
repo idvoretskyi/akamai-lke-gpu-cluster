@@ -344,6 +344,10 @@ resource "helm_release" "kserve_runtimes" {
   max_history      = 5
   timeout          = local.helm_timeout
 
+  # The provider does not notice edits to a local chart's files. Values passed
+  # explicitly show up in the plan; for a template change, bump the chart version.
+  values = [file("${path.module}/charts/kserve-runtimes/values.yaml")]
+
   depends_on = [helm_release.kserve]
 }
 
@@ -437,5 +441,10 @@ resource "helm_release" "applications" {
     })
   ]
 
-  depends_on = [helm_release.argo_cd, helm_release.kserve_llmisvc, helm_release.kserve_runtimes, kubernetes_secret_v1.model_s3]
+  depends_on = [
+    helm_release.argo_cd,
+    helm_release.kserve_llmisvc,
+    helm_release.kserve_runtimes,
+    kubernetes_secret_v1.model_s3,
+  ]
 }
