@@ -364,8 +364,15 @@ done
      API was open to everyone. If you lock yourself out, fix the list and run
      `tofu apply -target=linode_lke_cluster.gpu_cluster`, which uses the Linode
      API.
-   - Argo CD syncs `gitops/vllm` as soon as it changes in Git, and the model pod
-     restarts and downloads the new build (~19 GB) before it serves again.
+   - Update the runtime before the model. The new model settings don't work with
+     the old runtime, and Argo CD syncs `gitops/vllm` as soon as it changes in
+     the branch it follows. Before merging, set `gitops_target_revision` to the
+     branch with the change and run `tofu apply` from that branch: it updates the
+     runtime first, then the model. After merging, set it back to `main` and
+     apply again before deleting the branch. If the change is already in `main`,
+     run `tofu apply` right away; the model may fail to start until then.
+   - The model restarts and downloads the new build: ~31 GB, or ~19 GB if the
+     node already has `UD-IQ4_XS`, which shares the n-gram table file.
    - Grafana keeps the password stored in its volume. Change it there with
      `kubectl exec -n monitoring deploy/kube-prometheus-stack-grafana -c grafana --
      grafana cli admin reset-admin-password <new password>`.
