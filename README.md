@@ -147,8 +147,11 @@ available, but only if you select them.
 ## Performance tuning
 
 The settings aim for the most speed on the smallest GPU plan. They follow from
-llama.cpp's code and published measurements, **not from a benchmark on this
-cluster**, so measure before relying on them:
+llama.cpp's code and published measurements. On this cluster (`de-fra-2`,
+26 Dec 2026) they decoded 69-74 tokens/s and read an 8.6k or 41k-token prompt at
+about 2,950 tokens/s, with 19.1 GB of vRAM in use. The previous setup
+(`UD-IQ4_XS`, 32k context) decoded 34-37 tokens/s. The settings were not measured
+one by one, so measure before and after changing any:
 
 ```bash
 scripts/bench.sh   # decode speed, prompt speed, vRAM and host memory in use
