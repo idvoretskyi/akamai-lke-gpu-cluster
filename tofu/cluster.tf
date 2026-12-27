@@ -41,5 +41,14 @@ resource "linode_lke_cluster" "gpu_cluster" {
 
   control_plane {
     high_availability = local.ha_control_plane
+
+    # The API server runs on Akamai's side, not on the nodes, so the Cloud
+    # Firewall in firewall.tf can't protect it. This ACL does.
+    acl {
+      enabled = true
+      addresses {
+        ipv4 = var.allowed_kubectl_ips
+      }
+    }
   }
 }

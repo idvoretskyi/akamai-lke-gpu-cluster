@@ -1,7 +1,10 @@
 # llama-server (llama.cpp, CUDA build) as a KServe runtime for GGUF models.
 # No --mlock: the GGUF is mmap'd and the page cache handles it on a 16 GB host.
-# --load-mode mmap, --lazy-mode on and -ot per_layer_token_embd=CPU keep the
+# --load-mode mmap and --lazy-mode on keep the
 # large per-layer token embedding (n-gram) table in host RAM, off the GPU.
+# --fit measures the free vRAM at startup and keeps as many MoE experts on the GPU
+# as fit, minus the reserve. It gives up if -ngl, -ot, --cpu-moe or --n-cpu-moe is
+# set, here or in the InferenceService, so don't add those.
 apiVersion: serving.kserve.io/v1alpha1
 kind: ClusterServingRuntime
 metadata:
@@ -20,8 +23,10 @@ spec:
         - 0.0.0.0
         - --port
         - "8080"
-        - -ngl
-        - "99"
+        - --fit
+        - "on"
+        - --fit-target
+        - {{ .Values.vramReserveMiB | quote }}
         - -fa
         - "on"
         - --cache-type-k
@@ -38,8 +43,6 @@ spec:
         - mmap
         - --lazy-mode
         - "on"
-        - -ot
-        - per_layer_token_embd=CPU
       env:
         - name: HF_HOME
           value: {{ .Values.cacheDir | quote }}

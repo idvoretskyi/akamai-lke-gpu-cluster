@@ -44,7 +44,7 @@ variable "merge_kubeconfig" {
 # Both pools are fixed-size (no autoscaling), so cost is predictable.
 
 variable "gpu_node_type" {
-  description = "Instance type of the GPU node. The default is the cheapest Linode GPU: NVIDIA RTX 4000 Ada x1 Small, 20 GB vRAM, 16 GB host RAM (~$0.52/hr). Qwen4-35B-A3B fits by mmap-ing its n-gram table from the local SSD."
+  description = "Instance type of the GPU node. The default is the cheapest Linode GPU: NVIDIA RTX 4000 Ada x1 Small, 20 GB vRAM, 16 GB host RAM (~$0.52/hr). Qwen4-35B-A3B fits by keeping part of it in host RAM. g2-gpu-rtx4000a1-m is the same GPU with 32 GB host RAM (~$0.67/hr)."
   type        = string
   default     = "g2-gpu-rtx4000a1-s"
   # List GPU plans: linode-cli linodes types --json | jq '.[] | select(.class=="gpu")'
@@ -81,18 +81,17 @@ variable "system_node_type" {
 # ─── Access ───────────────────────────────────────────────────────────────────
 
 variable "allowed_kubectl_ips" {
-  description = "CIDR ranges allowed to reach the Kubernetes API (port 443). Restrict this to your own IP."
+  description = "IPv4 CIDR ranges allowed to reach the Kubernetes API (LKE control plane ACL). Required: list every machine that runs tofu or kubectl."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
 
   validation {
-    condition     = alltrue([for ip in var.allowed_kubectl_ips : can(cidrhost(ip, 0))])
-    error_message = "Each allowed_kubectl_ips entry must be a valid CIDR (e.g. '203.0.113.10/32', '0.0.0.0/0')."
+    condition     = length(var.allowed_kubectl_ips) > 0 && alltrue([for ip in var.allowed_kubectl_ips : can(cidrnetmask(ip))])
+    error_message = "allowed_kubectl_ips needs at least one entry, each a valid IPv4 CIDR (e.g. '203.0.113.10/32')."
   }
 }
 
 variable "gateway_service_type" {
-  description = "Service type of the Envoy proxy behind the model Gateway. ClusterIP (default) keeps the unauthenticated model endpoint private, reached with kubectl port-forward. LoadBalancer exposes it publicly through a Linode NodeBalancer (~$10/month)."
+  description = "Service type of the Envoy proxy behind the model Gateway. ClusterIP (default) keeps the unauthenticated model endpoint private. LoadBalancer exposes it publicly through a Linode NodeBalancer (~$10/month)."
   type        = string
   default     = "ClusterIP"
 
@@ -103,10 +102,14 @@ variable "gateway_service_type" {
 }
 
 variable "grafana_admin_password" {
-  description = "Admin password for Grafana (reached with kubectl port-forward). Change it."
+  description = "Admin password for Grafana (reached with kubectl port-forward). Required. Only used when Grafana's volume is first created (see README 'Upgrading an existing cluster')."
   type        = string
-  default     = "admin"
   sensitive   = true
+
+  validation {
+    condition     = length(var.grafana_admin_password) >= 12
+    error_message = "grafana_admin_password must have at least 12 characters."
+  }
 }
 
 # ─── GitOps ───────────────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
-# Firewall for LKE cluster.
+# Firewall for the worker nodes. It does not cover the Kubernetes API, which is
+# restricted by the control plane ACL in cluster.tf.
 resource "linode_firewall" "lke_firewall" {
   label = "${local.cluster_prefix}-lke-firewall"
   tags  = local.tags

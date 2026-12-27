@@ -28,3 +28,10 @@ check "public_gateway_with_open_api" {
     error_message = "gateway_service_type = LoadBalancer exposes the model endpoint on a public NodeBalancer with no authentication. Anyone who finds the IP can use the GPU."
   }
 }
+
+check "kubernetes_api_open_to_internet" {
+  assert {
+    condition     = !contains(var.allowed_kubectl_ips, "0.0.0.0/0")
+    error_message = "allowed_kubectl_ips contains 0.0.0.0/0: the Kubernetes API accepts connections from the whole internet. Restrict it to your own addresses."
+  }
+}

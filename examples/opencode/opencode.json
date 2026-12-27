@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "lke-llm/qwen4-35b-a3b",
+  "small_model": "lke-llm/qwen4-35b-a3b",
+  "provider": {
+    "lke-llm": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "LKE (port-forward)",
+      "options": {
+        "baseURL": "http://localhost:8080/v1"
+      },
+      "models": {
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B A3B (self-hosted)",
+          "tool_call": true,
+          "limit": { "context": 65536, "output": 8192 }
+        }
+      }
+    }
+  }
+}
