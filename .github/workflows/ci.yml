@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -118,7 +117,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Run offline tests
-        run: bash scripts/tests/lib-test.sh
+        run: |
+          for test in scripts/tests/*-test.sh; do bash "$test"; done
 
   markdownlint:
     name: Markdown lint
@@ -161,6 +161,9 @@ jobs:
             echo "== $d"
             kubectl kustomize "$d" > /dev/null
           done
+
+      - name: Check runtime and model consistency
+        run: bash scripts/tests/gitops-check.sh
 
       # Each chart is rendered with its defaults and with every ci/*-values.yaml
       # (representative inputs, e.g. a non-empty Application list), and the

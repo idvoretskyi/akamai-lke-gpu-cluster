@@ -1,156 +1,92 @@
 # AGENTS.md
 
-OpenTofu IaC repo plus GitOps manifests and a few bash scripts, **no
-application code**. The platform is one flat OpenTofu root in `tofu/`
-(`platform.tf` holds every Helm release; chart values live in
-`tofu/values/`). The model workload lives in `gitops/` and is applied by Argo
-CD, not by OpenTofu. The CLI is `tofu` (OpenTofu >= 1.9), **not** `terraform`.
-When code and prose disagree, the `.tf` files, `tofu/tofu.auto.tfvars.example`
-and `gitops/` are the source of truth.
+This is OpenTofu IaC plus GitOps manifests and Bash scripts, not application
+code. Use `tofu` (>= 1.9), not Terraform. The flat root is `tofu/`; all Helm
+releases are in `platform.tf`, with chart values in `tofu/values/`. Argo CD,
+not OpenTofu, applies `gitops/`. When docs disagree, trust the `.tf` files,
+`tofu.auto.tfvars.example` and `gitops/`.
 
-## Commands (run from `tofu/`)
+## Checks and conventions
 
-- Always run `tofu fmt -recursive` before committing — CI gate
-  `tofu fmt -check -recursive` fails on any unformatted file.
-- CI validates with no backend and no cloud creds:
-  `tofu init -backend=false` then `tofu validate -no-color`. CI pins OpenTofu
-  `1.13.1` and tflint `v0.64.0`; other local versions may format or lint
-  differently.
-- Other CI gates (`.github/workflows/ci.yml`): `tflint --recursive`
-  (config `tofu/.tflint.hcl`), `shellcheck` on `scripts/` and `tofu/scripts/`,
-  a `gitops` job (yamllint on `gitops/`, `tofu/values/` and the local charts;
-  `kubectl kustomize` on every Kustomize dir; `helm lint` + `helm template` on
-  every `tofu/charts/*`, also with each `ci/*-values.yaml`), Trivy IaC scan on
-  `tofu/` (fails on HIGH/CRITICAL), markdownlint on `**/*.md` (config
-  `.markdownlint.json`).
-- Live cluster, from the repo root: `scripts/status.sh` (health),
-  `scripts/chat.sh "prompt"` (model smoke test), `scripts/ui.sh argocd|grafana|prometheus|model`.
-- `scripts/gpu-test.sh` only schedules when no InferenceService holds the GPU
-  (see below; README "Scheduling" says how to free it).
-- There are no Makefiles. Keep it that way: a task is a short bash script in
-  `scripts/` (with `set -euo pipefail`, shellcheck-clean) or part of OpenTofu.
+- Before committing, run `tofu fmt -recursive` in `tofu/`. CI pins OpenTofu
+  1.13.1 and runs `tofu init -backend=false` and `tofu validate -no-color`.
+- CI also runs tflint v0.64.0, ShellCheck, offline shell tests, yamllint,
+  Kustomize builds, Helm lint/template for every local chart and CI fixture,
+  Trivy config scan (HIGH/CRITICAL), and Markdown lint. See `.github/workflows/ci.yml`.
+- No Makefiles. Tasks are short, ShellCheck-clean Bash scripts (`set -euo
+  pipefail`) or part of OpenTofu. Commits must be signed off (`git commit -s`).
+- CODEOWNERS is `@idvoretskyi`; Dependabot prefixes are `deps(terraform)` and
+  `deps(actions)`. CI runs on pushes to `main` and pull requests.
+- Live checks from the root: `scripts/status.sh`, `scripts/chat.sh "prompt"`,
+  and `scripts/ui.sh argocd|grafana|prometheus|model`. `scripts/gpu-test.sh`
+  needs a free GPU; see `docs/operations.md`.
 
-## Local apply quirks
+## State and access
 
-- Auth: the `linode` provider resolves its token from the default user in
-  `~/.config/linode-cli` if present (parsed with plain HCL `file()`/`regex()`
-  in `locals.tf` — deliberately not a data source, so it's never persisted to
-  state), else falls back to its own `LINODE_TOKEN` environment variable
-  lookup. The linode-cli config takes priority over `LINODE_TOKEN` when both
-  are present. There is no tfvars entry for the token.
-- `tofu apply` runs a `local-exec` that merges the kubeconfig into
-  `~/.kube/config` (requires `kubectl` on PATH). Set `merge_kubeconfig = false`
-  to skip (CI / externally managed kubeconfig).
-- `tofu apply` does **not** wait for the model. Argo CD syncs the
-  InferenceService afterwards; its first start pulls the llama.cpp image and
-  ~18 GB of GGUF from Hugging Face (can take hours). Check with `kubectl get isvc -n vllm`.
-- Argo CD syncs `gitops_path` from `gitops_repo_url` at
-  `gitops_target_revision` (default `main`), anonymously. Changes to `gitops/`
-  only reach the cluster once pushed; to test a branch, set
-  `gitops_target_revision` to it in `tofu.auto.tfvars`.
-- Git-ignored: `*.tfvars`, `*.tfstate*`, `kubeconfig*.yaml`. `.terraform.lock.hcl`
-  **is tracked** — do not gitignore it. Put real config
-  in `tofu/tofu.auto.tfvars` (copy from `tofu.auto.tfvars.example`); OpenTofu
-  loads `*.auto.tfvars` by itself, so no `-var-file` is needed.
+- Linode authentication uses the default user in `~/.config/linode-cli` first,
+  parsed with HCL `file()`/`regex()` so the token is not stored in state; if
+  absent, the provider uses `LINODE_TOKEN`. There is no token tfvars entry.
+- Real `*.tfvars`, state and kubeconfigs are git-ignored; `.terraform.lock.hcl`
+  is tracked. Copy the example to `tofu/tofu.auto.tfvars`, which is loaded
+  automatically. State contains credentials and must be protected.
+- Apply merges the kubeconfig into `~/.kube/config` using `kubectl`; set
+  `merge_kubeconfig = false` to skip. Apply does not wait for the model:
+  Argo CD subsequently pulls the image and ~18 GB of weights, possibly taking
+  hours. Check `kubectl get isvc -n vllm`.
+- Argo CD anonymously syncs `gitops_path` from `gitops_repo_url` at
+  `gitops_target_revision` (default `main`). Push GitOps changes; set a branch
+  revision in tfvars to test one before merging.
+- The control-plane ACL in `cluster.tf`, not the node Cloud Firewall, protects
+  the Kubernetes API. The Gateway defaults to ClusterIP. Model, Argo CD and
+  Grafana endpoints lack internet-ready authentication; use port-forwarding.
+- `checks.tf` warnings are non-blocking: unknown regional GPU availability,
+  a disabled GPU pool, a public Gateway and an API open to `0.0.0.0/0`.
 
-## Non-obvious constraints (easy to break)
+## Cluster invariants
 
-- `system_node_type` must differ from `gpu_node_type` (`variables.tf`) so the
-  system and GPU pools remain distinguishable by instance type.
-- Default `system_node_type` is `g6-standard-4` (8 GB). The platform (monitoring,
-  cert-manager, Envoy Gateway, KServe, Argo CD) does not fit `g6-standard-2`.
-- Cost is managed by destroying and recreating the cluster (`tofu destroy` /
-  `tofu apply`). There are no suspend/resume scripts. Monitoring volumes use
-  `monitoring_storage_class` = `linode-block-storage` (deleted with the PVC),
-  so destroy leaves no volumes. A PVC's class is immutable: clusters created
-  with the old `-retain` default must set that value or be recreated. The variable only accepts
-  `linode-block-storage` or `linode-block-storage-retain`.
-- Two fixed-size pools (`system`, `gpu`); autoscaling is intentionally disabled.
-  `gpu_enabled = false` removes the GPU pool (`scripts/gpu-down.sh`); the model
-  then stays Pending until the pool returns.
-  The GPU pool is always tainted `nvidia.com/gpu=present:NoSchedule`; system
-  workloads are pinned via `nodepool.lke/role=system` in `tofu/values/`. GPU workloads must add the matching toleration,
-  a `nodepool.lke/role: gpu` selector and an `nvidia.com/gpu` limit.
-- One GPU, whole-card by default: HAMi (`values/hami.yaml`, `deviceSplitCount: 1`)
-  advertises the card once, so the InferenceService takes all of it and any
-  other `nvidia.com/gpu` pod is rejected at admission (`UnexpectedAdmissionError`). Its `deploymentStrategy` is
-  `Recreate` because a surge pod would need a second GPU; keep that when
-  editing `gitops/vllm/inferenceservice.yaml`.
-- HAMi's admission webhook sets `schedulerName: hami-scheduler` on every pod
-  that requests `nvidia.com/gpu` and its cert comes from cert-manager, so HAMi
-  `depends_on` cert-manager. Its device plugin only runs on `nodepool.lke/role=gpu`.
-- KServe's chart hardcodes `gatewayClassName: envoy` for the Gateway it creates
-  (`createGateway`), so the GatewayClass in `platform.tf` must stay named
-  `envoy`.
-- The `kserve` namespace is labelled `control-plane`; KServe's webhooks skip it,
-  so InferenceServices and LLMInferenceServices must never go there. The model namespace is
-  `local.model_namespace` (`vllm`), not a variable.
-- The model is a KServe `InferenceService` (Standard mode) on the custom
-  `ClusterServingRuntime` `kserve-llamacpp-cuda` (llama-server CUDA; chart
-  `tofu/charts/kserve-runtimes`, installed by `helm_release.kserve_runtimes`).
-  Weights are pulled with `-hf` into a `hostPath` on the GPU node (lost on node
-  replacement). It is named `coder` whatever model it serves; scripts, the
-  PodMonitor, `locals.tf` and the OpenCode example rely on that name.
-  The route is host-based: `<name>-<namespace>.kserve.local`.
-- The Kubernetes API is protected by the control plane ACL in `cluster.tf`, not by
-  the Cloud Firewall, which only covers the nodes.
-- vRAM placement is left to llama-server's `--fit` (runtime template). It gives
-  up, and the model may then not fit, if `-ngl`, `-ot`,
-  `--cpu-moe` or `--n-cpu-moe` is set anywhere. `--lazy-mode on` already keeps
-  Qwen4's n-gram table off the GPU.
-- Bump `version` in `tofu/charts/kserve-runtimes/Chart.yaml` when its template
-  changes, or Helm does not upgrade the release.
-- Keep the llama.cpp image pinned to a dated tag (`server-cuda-bNNNN`, published
-  daily, not for every llama.cpp release).
-- Only the `InferenceService` serving path is installed. Removing the old
-  `LLMInferenceService` releases from an existing cluster requires the ordered
-  procedure in `docs/remove-unused-serving.md` before applying this version.
-- Destroy order matters: `helm_release.applications` depends on the KServe
-  runtime so the Argo CD Application (with its resources finalizer) and the model
-  are deleted while KServe still runs. OpenTofu owns the `vllm` namespace.
-- `scripts/gpu-up.sh` deletes the Pending model pod once the GPU is advertised:
-  HAMi's scheduler rejects it before the device plugin registers, and the
-  scheduler then backs off ~5 min.
-- The Envoy proxy Service is ClusterIP unless `gateway_service_type =
-  "LoadBalancer"`. The model endpoint, Argo CD and Grafana have no
-  authentication suitable for the internet: keep them behind `kubectl port-forward`.
-- `checks.tf` uses OpenTofu `check` blocks (>= 1.9) for **non-blocking**
-  advisory warnings — currently: a GPU plan not offered in the chosen region,
-  a public (LoadBalancer) Gateway, a Kubernetes API open to `0.0.0.0/0`, and
-  `gpu_enabled = false` (model stays Pending). Warnings, not failures.
+- `system_node_type` must differ from `gpu_node_type`. The default system node
+  is `g6-standard-4` (8 GB); the platform does not fit `g6-standard-2`.
+- Two fixed-size pools; autoscaling is disabled. `gpu_enabled = false` removes
+  the GPU pool and leaves the model Pending. The GPU pool has taint
+  `nvidia.com/gpu=present:NoSchedule`. Platform workloads select
+  `nodepool.lke/role=system`; GPU workloads need the matching toleration,
+  `nodepool.lke/role=gpu` and an `nvidia.com/gpu` limit.
+- LKE already supplies the NVIDIA driver, toolkit and runtime. HAMi advertises
+  the device, schedules GPU pods and exposes metrics; its device plugin runs
+  only on GPU nodes. HAMi's admission webhook needs cert-manager and sets
+  `schedulerName: hami-scheduler`. There is no GPU Operator or DCGM exporter.
+- One whole GPU by default (`deviceSplitCount: 1`). Keep the model's `Recreate`
+  strategy; surge pods cannot get a second GPU. `scripts/gpu-up.sh` recreates
+  the unscheduled model pod after the device is advertised to avoid HAMi backoff.
+- Destroy/recreate or use the GPU pool scripts to manage cost. Default
+  monitoring storage class `linode-block-storage` deletes volumes; `-retain`
+  keeps billing. PVC classes are immutable. The variable accepts only those two
+  classes, so old retained PVCs need the retained value or recreation.
+- KServe's chart hardcodes GatewayClass `envoy`. Its `kserve` namespace has a
+  `control-plane` label that skips KServe webhooks; model resources must live
+  in `local.model_namespace` (`vllm`), not `kserve`.
+- The Standard-mode model is `coder`, a KServe `InferenceService` using the
+  `kserve-llamacpp-cuda` runtime. Scripts, PodMonitor, `locals.tf` and OpenCode
+  example depend on that name. Host routing is `<name>-<namespace>.kserve.local`.
+  Weights downloaded with `-hf` use node-local `hostPath` and vanish with the node.
+- llama-server `--fit` needs to choose VRAM placement: never set `-ngl`, `-ot`,
+  `--cpu-moe` or `--n-cpu-moe`. `--lazy-mode on` keeps Qwen4's n-gram table off
+  GPU. Keep a dated `server-cuda-bNNNN` image and bump the runtime chart version
+  when its template changes.
+- Only the `InferenceService` path is installed. Existing clusters must follow
+  `docs/remove-unused-serving.md` before applying this version. The Argo CD
+  Application depends on the KServe runtime so the model is deleted while KServe
+  still runs; OpenTofu owns the `vllm` namespace.
 
-## GPU node image (LKE)
+## Adding platform components
 
-- LKE GPU nodes ship the NVIDIA driver, container toolkit and a containerd
-  `nvidia` runtime, so nothing is installed on the node. HAMi's device plugin
-  (`values/hami.yaml`) advertises `nvidia.com/gpu`; GPU pods run with the
-  `nvidia` RuntimeClass, which HAMi creates (`createRuntimeClass`). There is no
-  NVIDIA GPU Operator, so no DCGM exporter; GPU metrics come from HAMi's
-  ServiceMonitors (`prometheus.enabled`).
-
-## Layout conventions
-
-- One flat root, no modules (they were removed: seven modules of boilerplate
-  around one `helm_release` each). Add a component as a `helm_release` in
-  `platform.tf` plus a file in `tofu/values/` (a `.yaml`, or `.yaml.tftpl` only
-  if it needs variables). Pin it to the system pool with
-  `nodepool.lke/role: system` in its values.
-- Chart versions live in `local.chart_versions` (`locals.tf`). Everything people
-  vary is a variable in `variables.tf`, kept to a handful; everything else is an
-  opinionated default in `locals.tf`. Do not add `install_*` toggles.
-- Custom resources whose CRDs are installed by the same stack (GatewayClass,
-  EnvoyProxy, Argo CD Applications) go in a local chart under `tofu/charts/`,
-  installed by a second `helm_release` that `depends_on` the first. Don't use
-  `kubernetes_manifest` for them: it can't plan before the CRD exists, which
-  breaks the first apply. Give each chart a `ci/*-values.yaml` so CI renders it
-  with representative input.
-- Every Helm release is `atomic = true`; timeouts are `local.helm_timeout`
-  (600 s; the monitoring stack 900 s).
-
-## Conventions
-
-- Single owner `@idvoretskyi` (CODEOWNERS). CI runs on PRs to `main` and on pushes to it.
-- Dependabot commit prefixes: `deps(terraform)`, `deps(actions)`.
-- Every commit needs a DCO `Signed-off-by` trailer (the DCO check fails the
-  PR otherwise): commit with `git commit -s`, or fix a branch with
-  `git rebase --signoff <base>`.
+- Keep one flat root without modules. Add a `helm_release` in `platform.tf`
+  and values in `tofu/values/`; pin platform pods to the system pool. Versions
+  belong in `local.chart_versions`; variables are for settings people vary.
+  Do not add `install_*` toggles.
+- Custom resources whose CRDs come from this stack (GatewayClass, EnvoyProxy,
+  Argo CD Applications) belong in a local chart and a dependent Helm release,
+  not `kubernetes_manifest` (which cannot plan before CRDs exist). Add a
+  representative `ci/*-values.yaml` fixture.
+- Every Helm release is atomic; use `local.helm_timeout` (600s), except the
+  monitoring stack (900s).

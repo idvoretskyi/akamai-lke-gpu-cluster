@@ -116,8 +116,10 @@ and `model_s3_secret_key` entries from your ignored `tofu/tofu.auto.tfvars`.
 From `tofu/`, run `tofu init`, inspect `tofu plan`, and only then run
 `tofu apply`. The plan may also include unrelated changes already pending in
 your checkout, such as a runtime upgrade. It should remove the old cleanup
-resource and `model-s3` Secret, not the cluster, model namespace, KServe
-controller or Argo CD Application. Stop if anything unexpected is planned.
+resource and `model-s3` Secret. An in-place update of `helm_release.applications`
+removes Argo CD's redundant namespace-creation option; it must not delete the
+Application. The cluster, model namespace and KServe controller must not be
+replaced or destroyed. Stop if anything unexpected is planned.
 
 Argo CD prunes the unused `model` ServiceAccount when it syncs this version of
 `gitops/vllm`. Check `scripts/status.sh` from the repository root afterwards.

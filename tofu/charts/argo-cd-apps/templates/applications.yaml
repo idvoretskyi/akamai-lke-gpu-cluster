@@ -22,9 +22,7 @@ spec:
       prune: true
       selfHeal: true
     syncOptions:
-      - CreateNamespace=true
-      # LLMInferenceService objects are large; server-side apply avoids the
-      # last-applied annotation size limit.
+      # Avoid the last-applied annotation size limit for large resources.
       - ServerSideApply=true
     # KServe's webhook may not be ready the first time Argo CD syncs.
     retry:

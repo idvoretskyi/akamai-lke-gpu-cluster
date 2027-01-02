@@ -77,9 +77,6 @@ spec:
         - "0.95"
         - --top-k
         - "64"
-      env:
-        - name: HF_HOME
-          value: /root/.cache/huggingface
       volumeMounts:
         - name: model-cache
           mountPath: /root/.cache/huggingface

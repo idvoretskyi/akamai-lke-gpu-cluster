@@ -39,8 +39,12 @@ scripts/gpu-down.sh   # remove GPU pool; model remains Pending
 scripts/gpu-up.sh     # restore pool, wait for the model
 ```
 
-These scripts modify `tofu/tofu.auto.tfvars` and run targeted applies. Restoring
-the GPU replaces the node and downloads the weights again. To delete the whole
+These scripts modify `tofu/tofu.auto.tfvars` and run targeted applies. Before
+changing anything, `gpu-up.sh` checks that the current Kubernetes context points
+to the cluster in OpenTofu state; set `KUBECTL_CONTEXT` to select another
+context. Its optional timeout (for example `scripts/gpu-up.sh 5h`) includes the
+apply and subsequent waits, but does not interrupt an apply already running.
+Restoring the GPU replaces the node and downloads the weights again. To delete the whole
 cluster, run `tofu destroy` from `tofu/`; `tofu apply` recreates it. Default
 monitoring volumes are deleted. Volumes using `linode-block-storage-retain`
 and externally created Object Storage buckets persist and may still be billed.

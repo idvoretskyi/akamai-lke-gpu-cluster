@@ -62,10 +62,10 @@ printf '%s' "$HF_TOKEN" | kubectl create secret generic hf-secret -n vllm --from
 unset HF_TOKEN
 ```
 
-Add the following entry to `spec.predictor.model.env` in
-`inferenceservice.yaml` alongside `HF_HOME`:
+Add `spec.predictor.model.env` to `inferenceservice.yaml`:
 
 ```yaml
+      env:
         - name: HF_TOKEN
           valueFrom:
             secretKeyRef:

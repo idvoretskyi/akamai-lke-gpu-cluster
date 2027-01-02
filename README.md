@@ -15,9 +15,9 @@ llama.cpp on one NVIDIA RTX 4000 Ada GPU. OpenTofu installs the cluster and
 platform; Argo CD deploys the model from Git.
 
 ```text
-Your computer -- kubectl port-forward --> Envoy Gateway --> KServe --> llama-server + GPU
-                                              ^                ^
-                                   OpenTofu installs    Argo CD syncs from Git
+Your computer -- port-forward --> Envoy Gateway --> llama-server + GPU
+                                      KServe creates the model workload
+                     OpenTofu installs the platform; Argo CD syncs the model
 ```
 
 The platform also includes HAMi for GPU scheduling, cert-manager, Prometheus
@@ -49,6 +49,7 @@ node.
 From the repository root:
 
 ```bash
+cd ..
 scripts/status.sh
 scripts/chat.sh "What is the Gateway API?"
 ```
