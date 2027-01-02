@@ -74,7 +74,7 @@ variable "system_node_type" {
 
   validation {
     condition     = var.system_node_type != var.gpu_node_type
-    error_message = "system_node_type must differ from gpu_node_type: the two pools are told apart by instance type (local.gpu_pool / local.system_pool), so identical types would make the pool outputs ambiguous."
+    error_message = "system_node_type must differ from gpu_node_type so the two pools remain distinguishable by instance type."
   }
 }
 

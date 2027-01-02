@@ -80,12 +80,6 @@ locals {
   # CIDRs allowed to talk to each other inside the cluster (nodes + pods).
   intra_cluster_cidrs = concat(local.node_cidrs, local.pod_cidrs)
 
-  # Pools are matched by instance type rather than list index, since the order
-  # of the pool blocks is not guaranteed to be stable in state. This relies on
-  # the system_node_type != gpu_node_type validation in variables.tf. gpu_pool
-  # is null when gpu_enabled = false.
-  gpu_pool    = one([for p in linode_lke_cluster.gpu_cluster.pool : p if p.type == var.gpu_node_type])
-  system_pool = one([for p in linode_lke_cluster.gpu_cluster.pool : p if p.type == var.system_node_type])
 }
 
 # Decode the kubeconfig once; reused by the kubernetes and helm providers.

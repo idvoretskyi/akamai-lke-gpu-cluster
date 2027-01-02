@@ -55,8 +55,8 @@ and `gitops/` are the source of truth.
 
 ## Non-obvious constraints (easy to break)
 
-- `system_node_type` must differ from `gpu_node_type` (`variables.tf`): pool
-  outputs match pools by instance type, so identical types break those outputs.
+- `system_node_type` must differ from `gpu_node_type` (`variables.tf`) so the
+  system and GPU pools remain distinguishable by instance type.
 - Default `system_node_type` is `g6-standard-4` (8 GB). The platform (monitoring,
   cert-manager, Envoy Gateway, KServe, Argo CD) does not fit `g6-standard-2`.
 - Cost is managed by destroying and recreating the cluster (`tofu destroy` /
@@ -67,7 +67,7 @@ and `gitops/` are the source of truth.
   `linode-block-storage` or `linode-block-storage-retain`.
 - Two fixed-size pools (`system`, `gpu`); autoscaling is intentionally disabled.
   `gpu_enabled = false` removes the GPU pool (`scripts/gpu-down.sh`); the model
-  then stays Pending and `local.gpu_pool` is null, so use `try()` on it.
+  then stays Pending until the pool returns.
   The GPU pool is always tainted `nvidia.com/gpu=present:NoSchedule`; system
   workloads are pinned via `nodepool.lke/role=system` in `tofu/values/`. GPU workloads must add the matching toleration,
   a `nodepool.lke/role: gpu` selector and an `nvidia.com/gpu` limit.
