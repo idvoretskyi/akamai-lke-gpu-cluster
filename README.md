@@ -319,7 +319,7 @@ Then in `gitops/vllm/inferenceservice.yaml`:
   `s3://my-lke-model-weights-a1b2c3/Muse-Glimmer-1.5-30B-GGUF`
 - replace the `-hf ...` argument with `-m` and the GGUF file path under
   `/mnt/models` (for example
-  `/mnt/models/Muse-Glimmer-1.5-30B-GGUF/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf`),
+  `/mnt/models/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf`),
   and add `--spec-draft-model` with the path of the drafter
 
 Put the read-only key in `tofu.auto.tfvars` as `model_s3_access_key` /
