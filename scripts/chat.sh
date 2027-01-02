@@ -22,31 +22,9 @@ if [ -z "$svc" ]; then
   exit 1
 fi
 
-# Let kubectl pick a free local port (":80") instead of a fixed one: a fixed
-# port that something else already listens on would make the port-forward fail
-# while the readiness probe happily connected to that other service, and the
-# prompt would be sent to it. The port is read from kubectl's own output.
-log=$(mktemp)
-kubectl port-forward -n "$GATEWAY_NS" "$svc" :80 >"$log" 2>&1 &
-pf=$!
-trap 'kill "$pf" 2>/dev/null || true; rm -f "$log"' EXIT
-
-port=
-for _ in $(seq 1 60); do
-  if ! kill -0 "$pf" 2>/dev/null; then
-    echo "port-forward failed:" >&2
-    cat "$log" >&2
-    exit 1
-  fi
-  port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9][0-9]*\) -> .*/\1/p' "$log" | head -n1)
-  [ -n "$port" ] && break
-  sleep 0.5
-done
-if [ -z "$port" ]; then
-  echo "port-forward did not become ready:" >&2
-  cat "$log" >&2
-  exit 1
-fi
+# shellcheck source=scripts/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+start_port_forward "$GATEWAY_NS" "$svc" 80
 
 # The prompt travels through the environment into jq, never through the shell.
 PROMPT="$PROMPT" jq -n --arg m "$MODEL" --argjson n "$MAX_TOKENS" \

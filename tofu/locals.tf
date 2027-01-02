@@ -63,9 +63,9 @@ locals {
 #
 # Both pools carry `nodepool.lke/role`, so workloads pin to a pool with a
 # nodeSelector (the values/*.yaml files pin the platform to "system"). The GPU
-# pool is also tainted, so only GPU workloads (and the GPU Operator's operands,
-# which tolerate it) land there; a model server needs the same toleration, a
-# `nodepool.lke/role: gpu` selector and an `nvidia.com/gpu` limit.
+# pool is also tainted, so only workloads with the matching toleration land
+# there; a model server also needs a `nodepool.lke/role: gpu` selector and an
+# `nvidia.com/gpu` limit.
 locals {
   node_role_label_key = "nodepool.lke/role"
   system_node_labels  = { (local.node_role_label_key) = "system" }
@@ -79,13 +79,6 @@ locals {
 
   # CIDRs allowed to talk to each other inside the cluster (nodes + pods).
   intra_cluster_cidrs = concat(local.node_cidrs, local.pod_cidrs)
-
-  # Pools are matched by instance type rather than list index, since the order
-  # of the pool blocks is not guaranteed to be stable in state. This relies on
-  # the system_node_type != gpu_node_type validation in variables.tf. gpu_pool
-  # is null when gpu_enabled = false.
-  gpu_pool    = one([for p in linode_lke_cluster.gpu_cluster.pool : p if p.type == var.gpu_node_type])
-  system_pool = one([for p in linode_lke_cluster.gpu_cluster.pool : p if p.type == var.system_node_type])
 }
 
 # Decode the kubeconfig once; reused by the kubernetes and helm providers.

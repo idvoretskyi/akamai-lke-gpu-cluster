@@ -34,7 +34,7 @@ Edit `args` in `inferenceservice.yaml`, commit, push. Keep the name and alias
 `coder`, so scripts and clients don't change. Old files stay in the node's cache:
 switching back is quick, but check the free disk space if you switch often.
 
-For Qwen4-35B-A3B, the faster alternative (README "Performance tuning"), replace
+For Qwen4-35B-A3B, the faster alternative ([performance notes](../../docs/operations.md#performance)), replace
 all of `args` with:
 
 ```yaml
@@ -55,43 +55,27 @@ For a vLLM model, add an
 
 ## Gated models
 
-Llama, Gemma and similar need a Hugging Face token. The weights are fetched by
-KServe's storage initializer (an init container), so the token goes to that
-container through a `ClusterStorageContainer`, as in the
-[KServe docs](https://kserve.github.io/website/docs/getting-started/genai-first-isvc).
-Create the secret once, outside Git:
+Some repositories require you to accept their terms and supply a Hugging Face
+read token. The current `-hf` argument makes **llama-server** download the
+weights, so the token must be available to its container, not just KServe's
+storage initializer. Create a Secret outside Git (this prompts without echo):
 
 ```bash
-kubectl create secret generic hf-secret -n vllm --from-literal=HF_TOKEN=hf_xxx
+read -rs -p 'Hugging Face token: ' HF_TOKEN; echo
+printf '%s' "$HF_TOKEN" | kubectl create secret generic hf-secret -n vllm --from-file=HF_TOKEN=/dev/stdin
+unset HF_TOKEN
 ```
 
-and add a `ClusterStorageContainer` for `hf://` URIs to this directory (and to
-`kustomization.yaml`):
+Add the following entry to `spec.predictor.model.env` in
+`inferenceservice.yaml` alongside `HF_HOME`:
 
 ```yaml
-apiVersion: serving.kserve.io/v1alpha1
-kind: ClusterStorageContainer
-metadata:
-  name: hf-hub
-spec:
-  container:
-    name: storage-initializer
-    image: kserve/storage-initializer:v0.21.0
-    env:
-      - name: HF_TOKEN
-        valueFrom:
-          secretKeyRef:
-            name: hf-secret   # resolved in the LLMInferenceService's namespace
-            key: HF_TOKEN
-    # Same limits as tofu/values/kserve.yaml: the 1Gi default is OOM-killed
-    # downloading multi-GB checkpoints. Keep the image tag in step with
-    # chart_versions.kserve in tofu/locals.tf.
-    resources:
-      requests: {cpu: 100m, memory: 512Mi}
-      limits: {cpu: "1", memory: 4Gi}
-  supportedUriFormats:
-    - prefix: hf://
+        - name: HF_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: hf-secret
+              key: HF_TOKEN
 ```
 
-For a token managed in Git, use an encrypted-secrets tool such as Sealed
-Secrets or External Secrets instead of a plain Secret.
+Commit the reference, not the token. Use an encrypted-secrets tool such as
+Sealed Secrets or External Secrets if you need to manage the Secret in Git.
