@@ -22,8 +22,9 @@ target, and back up your OpenTofu state before running them.
 
 ## 1. Check the target and dependencies
 
-Install Helm and have `kubectl`, `jq`, Python 3 and PyYAML available. Select and
-verify the intended cluster context, then keep using it explicitly below:
+Install Helm and have OpenTofu, `kubectl`, `jq`, Python 3 and PyYAML available.
+Initialize `tofu/` if needed. Select the intended cluster context and keep it
+unchanged throughout the procedure:
 
 ```bash
 CTX=$(kubectl config current-context)
@@ -53,12 +54,20 @@ there are custom configs, workloads, missing CRDs, or any other consumers of
 these CRDs: deleting a CRD deletes its custom resources. Verify ownership:
 
 ```bash
-kubectl --context "$CTX" get llminferenceserviceconfigs.serving.kserve.io -A -o json |
+(
+  set -euo pipefail
+  configs=$(kubectl --context "$CTX" get llminferenceserviceconfigs.serving.kserve.io -A -o json)
   jq -r '.items[] | [.metadata.namespace, .metadata.name,
-    .metadata.annotations["meta.helm.sh/release-name"]] | @tsv'
+    .metadata.annotations["meta.helm.sh/release-name"],
+    .metadata.annotations["meta.helm.sh/release-namespace"]] | @tsv' <<<"$configs"
+  jq -e 'all(.items[]; .metadata.namespace == "kserve" and
+    .metadata.annotations["meta.helm.sh/release-name"] == "kserve-runtime-configs" and
+    .metadata.annotations["meta.helm.sh/release-namespace"] == "kserve")' <<<"$configs" >/dev/null
+)
 ```
 
-Only proceed if every row is in `kserve` and owned by `kserve-runtime-configs`.
+Stop if the command fails: each config must be in `kserve` and owned by release
+`kserve-runtime-configs` **in namespace `kserve`**.
 
 Before allowing Argo CD to sync this version, inspect the desired manifests and
 live workloads for dependencies on the `model` ServiceAccount or `model-s3`
@@ -85,11 +94,14 @@ root:
 scripts/check-serving-crds.sh "$CTX"
 ```
 
-It inspects all three retired Helm release manifests and their delete hooks,
-compares their CRDs with the retained KServe release manifests, and checks live
-Helm ownership. **Stop if it reports an error, a shared CRD, an unexpected owner
-or a delete hook.** The check cannot discover every external CRD consumer;
-review integrations and the workload lists above separately.
+It first compares the selected context's API server with the cluster recorded
+in OpenTofu state and stops on a mismatch. It then inspects all three retired
+Helm release manifests and their delete hooks, compares CRDs with the retained
+KServe manifests, and checks live Helm ownership. In particular,
+`clusterstoragecontainers.serving.kserve.io` must be owned by `kserve-crd` in
+namespace `kserve`. **Stop if the preflight reports any error.** If the context
+or state changes, recheck before uninstalling. The check cannot discover every
+external CRD consumer; review integrations and the workload lists separately.
 
 ## 2. Uninstall in order
 
@@ -104,20 +116,30 @@ Remove **only** the old controller's finalizer from the release-owned presets;
 other finalizers are preserved. Run this in Bash with `jq`:
 
 ```bash
+# Strip finalizers from verified Helm-owned presets only.
 (
   set -euo pipefail
-  kubectl --context "$CTX" get llminferenceserviceconfigs.serving.kserve.io -n kserve -o json |
-    jq -c '.items[] | select(.metadata.annotations["meta.helm.sh/release-name"] == "kserve-runtime-configs")' |
+  configs=$(kubectl --context "$CTX" get llminferenceserviceconfigs.serving.kserve.io -A -o json)
+  jq -e 'all(.items[]; .metadata.namespace == "kserve" and
+    .metadata.annotations["meta.helm.sh/release-name"] == "kserve-runtime-configs" and
+    .metadata.annotations["meta.helm.sh/release-namespace"] == "kserve")' <<<"$configs" >/dev/null
+  jq -c '.items[] | select((.metadata.finalizers // []) |
+    index("serving.kserve.io/llmisvcconfig-finalizer") != null)' <<<"$configs" |
     while IFS= read -r item; do
-      name=$(jq -r '.metadata.name' <<<"$item")
-      finalizers=$(jq -c '[.metadata.finalizers[]? | select(. != "serving.kserve.io/llmisvcconfig-finalizer")]' <<<"$item")
-      patch=$(jq -nc --argjson finalizers "$finalizers" '{metadata:{finalizers:$finalizers}}')
+      name=$(jq -er '.metadata.name' <<<"$item")
+      version=$(jq -er '.metadata.resourceVersion' <<<"$item")
+      finalizers=$(jq -c '[.metadata.finalizers[] | select(. != "serving.kserve.io/llmisvcconfig-finalizer")]' <<<"$item")
+      patch=$(jq -nc --arg version "$version" --argjson finalizers "$finalizers" '
+        [{op:"test",path:"/metadata/resourceVersion",value:$version},
+         {op:"replace",path:"/metadata/finalizers",value:$finalizers}]')
       kubectl --context "$CTX" patch llminferenceserviceconfigs.serving.kserve.io "$name" \
-        -n kserve --type merge -p "$patch"
+        -n kserve --type json -p "$patch"
     done
 )
 ```
 
+The patch checks each config's resource version and fails if it changes after
+inspection. If any command fails, stop and recheck ownership before retrying.
 Verify the finalizer is gone and resolve any other finalizers before proceeding:
 
 ```bash

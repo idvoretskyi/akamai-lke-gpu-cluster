@@ -41,7 +41,9 @@ model = predictor['model']
 assert model['runtime'] == runtime['metadata']['name'], 'runtime name mismatch'
 assert predictor['deploymentStrategy']['type'] == 'Recreate', 'one GPU requires Recreate'
 assert predictor['nodeSelector']['nodepool.lke/role'] == 'gpu', 'model is not pinned to GPU'
-assert any(t['key'] == 'nvidia.com/gpu' and t['effect'] == 'NoSchedule'
+assert any(t.get('key') == 'nvidia.com/gpu' and t.get('effect') == 'NoSchedule' and
+           ((t.get('operator', 'Equal') == 'Exists' and t.get('value', '') == '') or
+            (t.get('operator', 'Equal') == 'Equal' and t.get('value') == 'present'))
            for t in predictor['tolerations']), 'GPU taint is not tolerated'
 assert str(model['resources']['limits']['nvidia.com/gpu']) == '1', 'model needs one GPU'
 assert str(model['resources']['requests']['nvidia.com/gpu']) == '1', 'model must request one GPU'
@@ -52,7 +54,8 @@ assert any(v['name'] == mount['name'] and v.get('hostPath', {}).get('path') == '
 args = container['args'] + model['args']
 assert args[args.index('--alias') + 1] == service['metadata']['name'] == 'coder', 'model alias mismatch'
 assert not any(a.split('=', 1)[0] in {
-    '-ngl', '--n-gpu-layers', '-ot', '--override-tensor', '--cpu-moe', '--n-cpu-moe'
+    '-ngl', '--gpu-layers', '--n-gpu-layers', '-ot', '--override-tensor',
+    '-cmoe', '--cpu-moe', '-ncmoe', '--n-cpu-moe'
 } for a in args), 'manual placement disables --fit'
 monitor = one(manifests, 'PodMonitor')
 for key, value in monitor['spec']['selector']['matchLabels'].items():

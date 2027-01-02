@@ -7,8 +7,30 @@ if [[ $# != 1 || -z "$1" ]]; then
   echo "Usage: $0 <kubectl-context>" >&2
   exit 2
 fi
+context="$1"
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-python3 - "$1" <<'PY'
+# Refuse to inspect one cluster and then apply or destroy a different one.
+# Only the server URL leaves this pipeline; the state kubeconfig contains secrets.
+if ! state_server=$(
+  cd "$root/tofu"
+  tofu show -json | jq -er '
+    .values.root_module.resources[] | select(.address == "linode_lke_cluster.gpu_cluster") | .values.kubeconfig' |
+    base64 -d | kubectl config view --kubeconfig=/dev/stdin -o jsonpath='{.clusters[0].cluster.server}'
+); then
+  echo 'Cannot read the cluster server from OpenTofu state; initialize tofu/ and check access.' >&2
+  exit 1
+fi
+if ! context_server=$(kubectl config view --context "$context" --minify -o jsonpath='{.clusters[0].cluster.server}'); then
+  echo "Cannot read Kubernetes context '$context'." >&2
+  exit 1
+fi
+if [[ -z "$state_server" || "$context_server" != "$state_server" ]]; then
+  echo "Kubernetes context '$context' does not match the cluster in OpenTofu state." >&2
+  exit 1
+fi
+
+python3 - "$context" <<'PY'
 import json
 import subprocess
 import sys
@@ -90,6 +112,12 @@ except (ValueError, KeyError, TypeError):
     sys.exit('Cannot parse live CRD ownership; stop and inspect manually.')
 
 problems = []
+shared_name = 'clusterstoragecontainers.serving.kserve.io'
+shared_annotations = (live.get(shared_name, {}).get('annotations', {}) or {})
+if (shared_annotations.get('meta.helm.sh/release-name') != 'kserve-crd' or
+        shared_annotations.get('meta.helm.sh/release-namespace') != 'kserve'):
+    problems.append(f'{shared_name} is absent or not owned by kserve-crd in kserve')
+
 for release in retired:
     for name in sorted(manifests[release]):
         if name in protected:

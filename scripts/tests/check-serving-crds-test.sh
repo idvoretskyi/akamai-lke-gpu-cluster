@@ -4,9 +4,17 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin"
+mkdir -p "$tmp/bin" "$tmp/project/scripts" "$tmp/project/tofu"
+cp "$root/scripts/check-serving-crds.sh" "$tmp/project/scripts/"
+preflight="$tmp/project/scripts/check-serving-crds.sh"
 export PATH="$tmp/bin:$PATH" MOCK_DIR="$tmp"
 
+cat > "$tmp/bin/tofu" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == 'show -json' ]] || exit 1
+printf '{"values":{"root_module":{"resources":[{"address":"linode_lke_cluster.gpu_cluster","values":{"kubeconfig":"ZHVtbXk="}}]}}}'
+MOCK
 cat > "$tmp/bin/helm" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -40,29 +48,44 @@ MOCK
 cat > "$tmp/bin/kubectl" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$*" == '--context test-context get crds -o json' ]] || exit 1
+case "$*" in
+  'config view --kubeconfig=/dev/stdin '*) cat > /dev/null; echo https://expected.example; exit ;;
+  'config view --context test-context --minify '*)
+    if [[ ${MOCK_MISMATCH:-0} == 1 ]]; then echo https://other.example; else echo https://expected.example; fi
+    exit ;;
+  '--context test-context get crds -o json') ;;
+  *) exit 1 ;;
+esac
 owner=kserve-llmisvc
 [[ ${MOCK_WRONG_OWNER:-0} == 0 ]] || owner=kserve-crd
-printf '{"items":[{"metadata":{"name":"inferencepools.inference.networking.k8s.io","annotations":{"meta.helm.sh/release-name":"%s","meta.helm.sh/release-namespace":"kserve"}}},{"metadata":{"name":"llminferenceservices.serving.kserve.io","annotations":{"meta.helm.sh/release-name":"kserve-llmisvc-crd","meta.helm.sh/release-namespace":"kserve"}}}]}' "$owner"
+core_owner=kserve-crd core_namespace=kserve
+[[ ${MOCK_WRONG_CORE_OWNER:-0} == 0 ]] || core_owner=kserve-llmisvc-crd
+[[ ${MOCK_WRONG_CORE_NAMESPACE:-0} == 0 ]] || core_namespace=other
+printf '{"items":[{"metadata":{"name":"inferencepools.inference.networking.k8s.io","annotations":{"meta.helm.sh/release-name":"%s","meta.helm.sh/release-namespace":"kserve"}}},{"metadata":{"name":"llminferenceservices.serving.kserve.io","annotations":{"meta.helm.sh/release-name":"kserve-llmisvc-crd","meta.helm.sh/release-namespace":"kserve"}}},{"metadata":{"name":"clusterstoragecontainers.serving.kserve.io","annotations":{"meta.helm.sh/release-name":"%s","meta.helm.sh/release-namespace":"%s"}}}]}' "$owner" "$core_owner" "$core_namespace"
 MOCK
-chmod +x "$tmp/bin/helm" "$tmp/bin/kubectl"
+chmod +x "$tmp/bin/tofu" "$tmp/bin/helm" "$tmp/bin/kubectl"
 
-bash "$root/scripts/check-serving-crds.sh" test-context > "$tmp/result"
+bash "$preflight" test-context > "$tmp/result"
 grep -q 'No shared or incorrectly owned CRDs found' "$tmp/result"
 for release in kserve-llmisvc kserve-runtime-configs kserve-llmisvc-crd; do
   grep -Fxq -- "--kube-context test-context get manifest $release -n kserve" "$tmp/helm.log"
   grep -Fxq -- "--kube-context test-context get hooks $release -n kserve" "$tmp/helm.log"
 done
 
-for scenario in MOCK_OVERLAP MOCK_WRONG_OWNER MOCK_MISSING_CORE; do
-  if env "$scenario=1" bash "$root/scripts/check-serving-crds.sh" test-context > /dev/null 2>&1; then
+for scenario in MOCK_OVERLAP MOCK_WRONG_OWNER MOCK_WRONG_CORE_OWNER MOCK_WRONG_CORE_NAMESPACE MOCK_MISSING_CORE; do
+  if env "$scenario=1" bash "$preflight" test-context > /dev/null 2>&1; then
     echo "preflight accepted $scenario" >&2; exit 1
   fi
 done
-if MOCK_DELETE_HOOK=kserve-llmisvc bash "$root/scripts/check-serving-crds.sh" test-context > /dev/null 2>&1; then
+: > "$tmp/helm.log"
+if MOCK_MISMATCH=1 bash "$preflight" test-context > /dev/null 2>&1; then
+  echo 'preflight accepted a mismatched Kubernetes context' >&2; exit 1
+fi
+[[ ! -s "$tmp/helm.log" ]]
+if MOCK_DELETE_HOOK=kserve-llmisvc bash "$preflight" test-context > /dev/null 2>&1; then
   echo 'preflight accepted a delete hook' >&2; exit 1
 fi
-if MOCK_MISSING_RELEASE=kserve-runtime-configs bash "$root/scripts/check-serving-crds.sh" test-context > /dev/null 2>&1; then
+if MOCK_MISSING_RELEASE=kserve-runtime-configs bash "$preflight" test-context > /dev/null 2>&1; then
   echo 'preflight accepted a missing release' >&2; exit 1
 fi
 echo 'serving CRD preflight: OK'
