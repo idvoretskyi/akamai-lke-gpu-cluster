@@ -128,20 +128,6 @@ variable "gitops_target_revision" {
 
 # ─── Storage ──────────────────────────────────────────────────────────────────
 
-variable "model_s3_access_key" {
-  description = "Access key of a read-only Object Storage key for the bucket that holds the model weights (optional: only for an s3:// storageUri, e.g. a private model mirror). Leave empty to skip the Secret; the default model is pulled from Hugging Face."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "model_s3_secret_key" {
-  description = "Secret key matching model_s3_access_key."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
 variable "monitoring_storage_class" {
   description = "Monitoring StorageClass. Retained volumes continue billing; PVC storage classes are immutable."
   type        = string

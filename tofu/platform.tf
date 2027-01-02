@@ -1,8 +1,8 @@
 # The platform: every Helm release, in install order.
 #
-#   metrics_server ─> kube_prometheus_stack ─┬─> cert_manager ─┬─> hami ──────────┐
-#                                            │                 └─> envoy_gateway ─┴─> kserve (+ llmisvc) ─> argo_cd Application
-#                                            └─> argo_cd ─────────────────────────────────────────────────┘
+#   metrics_server ─> kube_prometheus_stack ─┬─> cert_manager ─> hami ─────┐
+#                                            ├─> envoy_gateway ───────────┴─> kserve ─> argo_cd Application
+#                                            └─> argo_cd ────────────────────────────────────────────────┘
 #
 # Everything except the GPU operands runs on the system pool (the values/*.yaml
 # files pin it). The model itself is not here: Argo CD deploys it from
@@ -183,9 +183,8 @@ resource "helm_release" "gateway_class" {
 
 # ─── KServe ───────────────────────────────────────────────────────────────────
 # Control plane in Standard mode (plain Deployments, no Knative/Istio), routed
-# through the Gateway API, plus the LLMInferenceService (llm-d) controller below. Three
-# releases: the CRDs are separate so the controller can be upgraded or removed
-# without touching every InferenceService in the cluster.
+# through the Gateway API. The CRDs are a separate release so the controller can
+# be upgraded or removed without touching every InferenceService in the cluster.
 
 resource "kubernetes_namespace_v1" "kserve" {
   metadata {
@@ -233,79 +232,6 @@ resource "helm_release" "kserve" {
     helm_release.gateway_class,
     helm_release.hami,
   ]
-}
-
-# LLMInferenceService (llm-d): KServe's API for LLM serving on upstream vLLM.
-# Its CRDs and controller are separate charts; the shared resources (config,
-# storage container, cert-manager issuer) already come from kserve-resources.
-resource "helm_release" "kserve_llmisvc_crd" {
-  name       = "kserve-llmisvc-crd"
-  repository = "oci://ghcr.io/kserve/charts"
-  chart      = "kserve-llmisvc-crd"
-  version    = local.chart_versions.kserve
-  namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
-
-  atomic          = true
-  cleanup_on_fail = true
-  max_history     = 5
-  timeout         = local.helm_timeout
-
-  # Both CRD charts ship clusterstoragecontainers; install them one at a time.
-  depends_on = [helm_release.kserve_crd]
-}
-
-# The LLMInferenceServiceConfig presets (vLLM image and command, router route,
-# scheduler) that every LLMInferenceService is merged with.
-resource "helm_release" "runtime_configs" {
-  name       = "kserve-runtime-configs"
-  repository = "oci://ghcr.io/kserve/charts"
-  chart      = "kserve-runtime-configs"
-  version    = local.chart_versions.kserve
-  namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
-
-  atomic          = true
-  cleanup_on_fail = true
-  max_history     = 5
-  timeout         = local.helm_timeout
-
-  values = [file("${path.module}/values/kserve-runtime-configs.yaml")]
-
-  # Not after the controller: its webhook refuses to delete these well-known
-  # configs, so on destroy the controller (kserve_llmisvc) must go first.
-  depends_on = [helm_release.kserve_llmisvc_crd]
-}
-
-# Destroy only: removes the finalizers the (by then deleted) controller left on
-# the presets, so uninstalling runtime_configs does not hang. Destroyed after
-# kserve_llmisvc (which depends on it) and before runtime_configs.
-resource "terraform_data" "llmisvc_config_guard" {
-  input = linode_lke_cluster.gpu_cluster.kubeconfig
-
-  provisioner "local-exec" {
-    when        = destroy
-    command     = "${path.module}/scripts/strip-llmisvc-finalizers.sh"
-    environment = { LKE_KUBECONFIG_B64 = self.input }
-  }
-
-  depends_on = [helm_release.runtime_configs]
-}
-
-resource "helm_release" "kserve_llmisvc" {
-  name       = "kserve-llmisvc"
-  repository = "oci://ghcr.io/kserve/charts"
-  chart      = "kserve-llmisvc-resources"
-  version    = local.chart_versions.kserve
-  namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
-
-  wait_for_jobs   = true
-  atomic          = true
-  cleanup_on_fail = true
-  max_history     = 5
-  timeout         = local.helm_timeout
-
-  values = [file("${path.module}/values/kserve-llmisvc.yaml")]
-
-  depends_on = [helm_release.kserve_llmisvc_crd, helm_release.kserve, terraform_data.llmisvc_config_guard]
 }
 
 # Custom ClusterServingRuntime for llama.cpp (a custom resource whose CRD comes
@@ -356,34 +282,11 @@ resource "helm_release" "argo_cd" {
   depends_on = [helm_release.kube_prometheus_stack]
 }
 
-# The model namespace is created here, not by Argo CD, so the credentials for
-# the weights bucket can exist before the first sync. KServe's storage
-# initializer reads s3:// credentials from a Secret with these annotations that
-# is attached to the pod's ServiceAccount (gitops/vllm/serviceaccount.yaml).
+# OpenTofu owns the model namespace; the Argo CD Application depends on it.
 resource "kubernetes_namespace_v1" "model" {
   metadata {
     name   = local.model_namespace
     labels = merge(local.namespace_labels, { "app.kubernetes.io/name" = "vllm" })
-  }
-}
-
-resource "kubernetes_secret_v1" "model_s3" {
-  count = var.model_s3_access_key == "" ? 0 : 1
-
-  metadata {
-    name      = "model-s3"
-    namespace = kubernetes_namespace_v1.model.metadata[0].name
-    annotations = {
-      "serving.kserve.io/s3-endpoint"  = local.model_s3_endpoint
-      "serving.kserve.io/s3-region"    = "de-fra-1"
-      "serving.kserve.io/s3-usehttps"  = "1"
-      "serving.kserve.io/s3-verifyssl" = "1"
-    }
-  }
-
-  data = {
-    AWS_ACCESS_KEY_ID     = var.model_s3_access_key
-    AWS_SECRET_ACCESS_KEY = var.model_s3_secret_key
   }
 }
 
@@ -415,8 +318,7 @@ resource "helm_release" "applications" {
 
   depends_on = [
     helm_release.argo_cd,
-    helm_release.kserve_llmisvc,
     helm_release.kserve_runtimes,
-    kubernetes_secret_v1.model_s3,
+    kubernetes_namespace_v1.model,
   ]
 }

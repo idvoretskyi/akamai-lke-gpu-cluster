@@ -116,6 +116,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
       - name: Run offline tests
         run: |
           for test in scripts/tests/*-test.sh; do bash "$test"; done
@@ -161,6 +163,11 @@ jobs:
             echo "== $d"
             kubectl kustomize "$d" > /dev/null
           done
+
+      - name: Check runtime and model consistency
+        run: |
+          bash scripts/tests/gitops-check.sh
+          bash scripts/tests/gitops-regression.sh
 
       # Each chart is rendered with its defaults and with every ci/*-values.yaml
       # (representative inputs, e.g. a non-empty Application list), and the

@@ -73,16 +73,10 @@ not OpenTofu, applies `gitops/`. When docs disagree, trust the `.tf` files,
   `--cpu-moe` or `--n-cpu-moe`. `--lazy-mode on` keeps Qwen4's n-gram table off
   GPU. Keep a dated `server-cuda-bNNNN` image and bump the runtime chart version
   when its template changes.
-- The unused LLMInferenceService/vLLM path remains installed. Its controller,
-  CRDs and config presets use KServe's pinned chart version. Its upstream vLLM
-  uses `VLLM_ADDITIONAL_ARGS` and routes `/<namespace>/<name>/v1/...`; without a
-  wired `router.scheduler` there is no endpoint picker. Presets must be destroyed
-  after the controller; `terraform_data.llmisvc_config_guard` strips their
-  finalizers between those steps. The Application depends on KServe so Argo CD
-  can delete workloads while controllers still run. See
-  `scripts/strip-llmisvc-finalizers.sh`.
-- Optional S3 credentials create `vllm/model-s3`; the GitOps `model` ServiceAccount
-  references it. The external bucket survives destroy. Never commit the keys.
+- Only the `InferenceService` path is installed. Existing clusters must follow
+  `docs/remove-unused-serving.md` before syncing this version or running apply
+  or destroy. The Argo CD Application depends on the KServe runtime so the model
+  is deleted while KServe still runs; OpenTofu owns the `vllm` namespace.
 
 ## Adding platform components
 

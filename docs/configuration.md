@@ -16,7 +16,6 @@ Chart versions, storage sizes and other opinionated defaults live in
 | `system_node_type` | `g6-standard-4` | Hosts the platform; must differ from `gpu_node_type` |
 | `gateway_service_type` | `ClusterIP` | `LoadBalancer` exposes an unauthenticated model publicly |
 | `gitops_repo_url`, `gitops_target_revision` | this repo, `main` | Git source Argo CD syncs |
-| `model_s3_access_key`, `model_s3_secret_key` | empty | Optional credentials for an [Object Storage mirror](object-storage.md) |
 | `monitoring_storage_class` | `linode-block-storage` | Keep the existing class when upgrading; PVC storage classes are immutable |
 | `merge_kubeconfig` | `true` | Merge the LKE kubeconfig into `~/.kube/config` |
 | `cluster_name_prefix` | system username | Prefix of the LKE cluster label |

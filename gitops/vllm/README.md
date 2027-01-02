@@ -8,7 +8,6 @@ edit` changes are reverted: change things here and push.
 | File | What |
 |---|---|
 | `inferenceservice.yaml` | KServe `InferenceService` `coder` (Standard mode) using the `kserve-llamacpp-cuda` runtime on the GPU pool |
-| `serviceaccount.yaml` | ServiceAccount `model`, referencing the S3 credentials Secret |
 | `podmonitor.yaml` | Prometheus `PodMonitor` scraping llama-server metrics |
 | `kustomization.yaml` | Kustomize entry point Argo CD renders |
 
@@ -50,9 +49,6 @@ all of `args` with:
         - "3"
 ```
 
-For a vLLM model, add an
-`LLMInferenceService` instead (the `kserve-llmisvc-*` charts are still installed).
-
 ## Gated models
 
 Some repositories require you to accept their terms and supply a Hugging Face
@@ -66,10 +62,10 @@ printf '%s' "$HF_TOKEN" | kubectl create secret generic hf-secret -n vllm --from
 unset HF_TOKEN
 ```
 
-Add the following entry to `spec.predictor.model.env` in
-`inferenceservice.yaml` alongside `HF_HOME`:
+Add `spec.predictor.model.env` to `inferenceservice.yaml`:
 
 ```yaml
+      env:
         - name: HF_TOKEN
           valueFrom:
             secretKeyRef:

@@ -4,6 +4,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![OpenTofu](https://img.shields.io/badge/OpenTofu-%3E%3D1.9-844FBA?logo=opentofu&logoColor=white)](https://opentofu.org)
 
+> **Existing cluster?** Before syncing this version or running `tofu apply` or
+> `tofu destroy`, follow the [retired serving removal procedure](docs/remove-unused-serving.md).
+>
+> New installations can start below.
+
 This repository sets up a private, OpenAI-compatible coding model on an Akamai
 (Linode) Kubernetes cluster. The default is Muse Glimmer 1.5 30B, running with
 llama.cpp on one NVIDIA RTX 4000 Ada GPU. OpenTofu installs the cluster and
@@ -103,7 +108,6 @@ cluster credentials: keep it private. See the
 - [Configuration and architecture](docs/configuration.md)
 - [Operating and tuning the cluster](docs/operations.md)
 - [Model configuration and gated models](gitops/vllm/README.md)
-- [Object Storage mirror](docs/object-storage.md)
 - [Contributor instructions](AGENTS.md); commits require `git commit -s`
 
 [MIT License](LICENSE)
