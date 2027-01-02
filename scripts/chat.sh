@@ -5,11 +5,11 @@
 #
 # Usage:   scripts/chat.sh "Why is the sky blue?"
 #          scripts/chat.sh                      # uses a default question
-# Env:     MODEL=qwen4-35b-a3b  NAMESPACE=vllm  MAX_TOKENS=512
+# Env:     MODEL=coder  NAMESPACE=vllm  MAX_TOKENS=512
 set -euo pipefail
 
 PROMPT="${1:-Explain in two sentences what KServe does.}"
-MODEL="${MODEL:-qwen4-35b-a3b}"
+MODEL="${MODEL:-coder}"
 NAMESPACE="${NAMESPACE:-vllm}"
 MAX_TOKENS="${MAX_TOKENS:-512}"
 GATEWAY_NS=envoy-gateway-system

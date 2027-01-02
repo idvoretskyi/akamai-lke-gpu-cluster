@@ -44,7 +44,7 @@ variable "merge_kubeconfig" {
 # Both pools are fixed-size (no autoscaling), so cost is predictable.
 
 variable "gpu_node_type" {
-  description = "Instance type of the GPU node. The default is the cheapest Linode GPU: NVIDIA RTX 4000 Ada x1 Small, 20 GB vRAM, 16 GB host RAM (~$0.52/hr). Qwen4-35B-A3B fits by keeping part of it in host RAM. g2-gpu-rtx4000a1-m is the same GPU with 32 GB host RAM (~$0.67/hr)."
+  description = "Instance type of the GPU node. The default is the cheapest Linode GPU: NVIDIA RTX 4000 Ada x1 Small, 20 GB vRAM, 16 GB host RAM (~$0.52/hr). The default model should fit in its vRAM. g2-gpu-rtx4000a1-m is the same GPU with 32 GB host RAM (~$0.67/hr)."
   type        = string
   default     = "g2-gpu-rtx4000a1-s"
   # List GPU plans: linode-cli linodes types --json | jq '.[] | select(.class=="gpu")'

@@ -39,9 +39,9 @@ case "${1:-}" in
     ns=monitoring target=svc/kube-prometheus-stack-prometheus from=9090 to=9090
     ;;
   model)
-    ns=vllm target=deploy/qwen4-35b-a3b-predictor from=8080 to=8080
+    ns=vllm target=deploy/coder-predictor from=8080 to=8080
     echo "base URL: http://localhost:8080/v1"
-    echo "model:    qwen4-35b-a3b   (any API key)"
+    echo "model:    coder   (any API key)"
     ;;
   *)
     echo "usage: $0 argocd|grafana|prometheus|model" >&2
