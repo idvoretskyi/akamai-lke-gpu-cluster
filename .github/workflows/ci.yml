@@ -116,6 +116,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
       - name: Run offline tests
         run: |
           for test in scripts/tests/*-test.sh; do bash "$test"; done

@@ -6,17 +6,24 @@ releases. A new cluster does not need it. It removes the unused
 LLMInferenceService controller, its presets and CRDs; it does not remove the
 KServe InferenceService controller or the `coder` model.
 
-**Do this before applying this version of OpenTofu.** The old finalizer cleanup
-was a destroy-time provisioner, which does not run once its resource block is
-removed. Applying first can leave preset deletion stuck. The controller's
-webhook also rejects deleting the presets while it is running, so order matters.
-These commands change the live cluster; review them and verify the target before
-running them. Back up your OpenTofu state and confirm you can restore it.
+**Before merging, publishing to a tracked branch, or pointing Argo CD at this
+version:** migrate any workload using the `model` ServiceAccount or `model-s3`
+Secret away from them, and verify the replacement works. Argo CD may prune the
+ServiceAccount as soon as it syncs this change, independently of OpenTofu.
+If migration cannot be verified first, pause automated sync and pruning and do
+not manually sync this version until it is complete.
+
+**Before either `tofu apply` or `tofu destroy` from this version**, complete the
+ordered uninstall below. The removed destroy-time provisioner no longer strips
+the presets' finalizers; either command can otherwise hang during cleanup. The
+controller's webhook also rejects deleting presets while it runs, so order
+matters. The uninstall commands change the live cluster. Review them, verify the
+target, and back up your OpenTofu state before running them.
 
 ## 1. Check the target and dependencies
 
-Install Helm and have `kubectl` and `jq` available. Select and verify the
-intended cluster context, then keep using it explicitly in the commands below:
+Install Helm and have `kubectl`, `jq`, Python 3 and PyYAML available. Select and
+verify the intended cluster context, then keep using it explicitly below:
 
 ```bash
 CTX=$(kubectl config current-context)
@@ -52,8 +59,37 @@ kubectl --context "$CTX" get llminferenceserviceconfigs.serving.kserve.io -A -o 
 ```
 
 Only proceed if every row is in `kserve` and owned by `kserve-runtime-configs`.
-The model must not use the `model` ServiceAccount or `model-s3` Secret. If you
-changed the model to use S3, migrate it back to Hugging Face before continuing.
+
+Before allowing Argo CD to sync this version, inspect the desired manifests and
+live workloads for dependencies on the `model` ServiceAccount or `model-s3`
+Secret. For the default model, these commands help verify the InferenceService
+and its pods after migration:
+
+```bash
+kubectl --context "$CTX" -n vllm get inferenceservices -o json |
+  jq -r '.items[] | [.metadata.name, (.spec.predictor.serviceAccountName // "default"),
+    (.spec.predictor.model.storageUri // "-")] | @tsv'
+kubectl --context "$CTX" -n vllm get pods -o json |
+  jq -r '.items[] | [.metadata.name, (.spec.serviceAccountName // "default")] | @tsv'
+```
+
+Check other workloads and Secret references too; these listings are not a
+complete dependency scan. If anything still depends on the account or Secret,
+migrate it and verify replacement pods before enabling sync. For a destroy-only
+path, do not sync this GitOps change while workloads still depend on them.
+
+Before **any** uninstall, run the read-only CRD preflight from the repository
+root:
+
+```bash
+scripts/check-serving-crds.sh "$CTX"
+```
+
+It inspects all three retired Helm release manifests and their delete hooks,
+compares their CRDs with the retained KServe release manifests, and checks live
+Helm ownership. **Stop if it reports an error, a shared CRD, an unexpected owner
+or a delete hook.** The check cannot discover every external CRD consumer;
+review integrations and the workload lists above separately.
 
 ## 2. Uninstall in order
 
@@ -109,20 +145,26 @@ the separate `kserve-crd` release. In the version
 inspected for this migration it owns the shared KServe serving CRDs, including
 `clusterstoragecontainers.serving.kserve.io`.
 
-## 3. Reconcile OpenTofu and GitOps
+## 3. Reconcile or destroy with OpenTofu
 
 After the releases have been removed, remove the obsolete `model_s3_access_key`
 and `model_s3_secret_key` entries from your ignored `tofu/tofu.auto.tfvars`.
-From `tofu/`, run `tofu init`, inspect `tofu plan`, and only then run
-`tofu apply`. The plan may also include unrelated changes already pending in
-your checkout, such as a runtime upgrade. It should remove the old cleanup
-resource and `model-s3` Secret. An in-place update of `helm_release.applications`
-removes Argo CD's redundant namespace-creation option; it must not delete the
-Application. The cluster, model namespace and KServe controller must not be
-replaced or destroyed. Stop if anything unexpected is planned.
+From `tofu/`, run `tofu init`, then choose **one** of these paths:
+
+- **Keep the cluster:** inspect `tofu plan`, then run `tofu apply` only if the
+  plan is expected. It should remove the old cleanup resource and `model-s3`
+  Secret. An in-place update of `helm_release.applications` removes Argo CD's
+  redundant namespace-creation option; it must not delete the Application. The
+  cluster, model namespace and KServe controller must not be replaced or
+  destroyed. The plan may also contain previously pending changes, such as a
+  runtime upgrade. Check `scripts/status.sh` from the repository root afterwards.
+- **Destroy the cluster:** inspect `tofu plan -destroy`, then run `tofu destroy`
+  only if the intended cluster and resources are listed. No preceding `tofu
+  apply` is required. Destroy removes the cluster and default monitoring
+  volumes; retained volumes can continue billing.
 
 Argo CD prunes the unused `model` ServiceAccount when it syncs this version of
-`gitops/vllm`. Check `scripts/status.sh` from the repository root afterwards.
-The external bucket and its keys are not managed or deleted by this procedure;
-review their billing and revoke unused keys separately. Old state backups may
-still contain the former S3 credentials, so continue to protect them.
+`gitops/vllm`, so complete the migration above first. The external bucket and
+its keys are not managed or deleted by these procedures; review their billing
+and revoke unused keys separately. Old state backups may still contain the former
+S3 credentials, so continue to protect them.

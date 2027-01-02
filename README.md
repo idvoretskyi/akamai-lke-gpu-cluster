@@ -4,8 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![OpenTofu](https://img.shields.io/badge/OpenTofu-%3E%3D1.9-844FBA?logo=opentofu&logoColor=white)](https://opentofu.org)
 
-> **Existing cluster?** Before applying this version, follow the one-time
-> [retired serving removal procedure](docs/remove-unused-serving.md).
+> **Existing cluster?** Before syncing this version or running `tofu apply` or
+> `tofu destroy`, follow the [retired serving removal procedure](docs/remove-unused-serving.md).
 >
 > New installations can start below.
 

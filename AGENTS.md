@@ -74,9 +74,9 @@ not OpenTofu, applies `gitops/`. When docs disagree, trust the `.tf` files,
   GPU. Keep a dated `server-cuda-bNNNN` image and bump the runtime chart version
   when its template changes.
 - Only the `InferenceService` path is installed. Existing clusters must follow
-  `docs/remove-unused-serving.md` before applying this version. The Argo CD
-  Application depends on the KServe runtime so the model is deleted while KServe
-  still runs; OpenTofu owns the `vllm` namespace.
+  `docs/remove-unused-serving.md` before syncing this version or running apply
+  or destroy. The Argo CD Application depends on the KServe runtime so the model
+  is deleted while KServe still runs; OpenTofu owns the `vllm` namespace.
 
 ## Adding platform components
 

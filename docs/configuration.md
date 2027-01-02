@@ -16,9 +16,15 @@ Chart versions, storage sizes and other opinionated defaults live in
 | `system_node_type` | `g6-standard-4` | Hosts the platform; must differ from `gpu_node_type` |
 | `gateway_service_type` | `ClusterIP` | `LoadBalancer` exposes an unauthenticated model publicly |
 | `gitops_repo_url`, `gitops_target_revision` | this repo, `main` | Git source Argo CD syncs |
-| `monitoring_storage_class` | `linode-block-storage` | Use `linode-block-storage-retain` only when retaining volumes |
+| `monitoring_storage_class` | `linode-block-storage` | Keep the existing class when upgrading; PVC storage classes are immutable |
 | `merge_kubeconfig` | `true` | Merge the LKE kubeconfig into `~/.kube/config` |
 | `cluster_name_prefix` | system username | Prefix of the LKE cluster label |
+
+**Existing monitoring PVCs:** If they use `linode-block-storage-retain`, keep
+that setting for an in-place upgrade even if retention is no longer desired.
+PVC storage classes cannot be changed in place. To use the new default, back
+up any data you need and recreate the cluster; retained volumes persist and
+continue billing until separately removed.
 
 OpenTofu `check` blocks issue warnings, not errors, for a GPU plan not known in
 the region, a disabled GPU pool, a public Gateway or an API ACL containing
