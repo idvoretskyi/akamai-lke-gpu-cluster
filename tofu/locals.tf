@@ -79,7 +79,6 @@ locals {
 
   # CIDRs allowed to talk to each other inside the cluster (nodes + pods).
   intra_cluster_cidrs = concat(local.node_cidrs, local.pod_cidrs)
-
 }
 
 # Decode the kubeconfig once; reused by the kubernetes and helm providers.

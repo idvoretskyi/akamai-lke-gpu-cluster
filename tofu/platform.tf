@@ -31,13 +31,11 @@ resource "helm_release" "hami" {
   version    = local.chart_versions.hami
   namespace  = kubernetes_namespace_v1.hami.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/hami.yaml")]
 
@@ -54,13 +52,11 @@ resource "helm_release" "metrics_server" {
   version    = local.chart_versions.metrics_server
   namespace  = "kube-system" # already exists
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/metrics-server.yaml")]
 }
@@ -83,13 +79,11 @@ resource "helm_release" "kube_prometheus_stack" {
   version    = local.chart_versions.kube_prometheus_stack
   namespace  = kubernetes_namespace_v1.monitoring.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = 900
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = 900
 
   values = [
     templatefile("${path.module}/values/kube-prometheus-stack.yaml.tftpl", {
@@ -122,13 +116,11 @@ resource "helm_release" "cert_manager" {
   version    = local.chart_versions.cert_manager
   namespace  = kubernetes_namespace_v1.cert_manager.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/cert-manager.yaml")]
 
@@ -153,13 +145,11 @@ resource "helm_release" "envoy_gateway" {
   version    = local.chart_versions.envoy_gateway
   namespace  = kubernetes_namespace_v1.envoy_gateway.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/envoy-gateway.yaml")]
 
@@ -175,12 +165,10 @@ resource "helm_release" "gateway_class" {
   chart     = "${path.module}/charts/gateway-class"
   namespace = kubernetes_namespace_v1.envoy_gateway.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [
     yamlencode({
@@ -218,12 +206,10 @@ resource "helm_release" "kserve_crd" {
   version    = local.chart_versions.kserve
   namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 }
 
 resource "helm_release" "kserve" {
@@ -233,13 +219,11 @@ resource "helm_release" "kserve" {
   version    = local.chart_versions.kserve
   namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/kserve.yaml")]
 
@@ -261,12 +245,10 @@ resource "helm_release" "kserve_llmisvc_crd" {
   version    = local.chart_versions.kserve
   namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   # Both CRD charts ship clusterstoragecontainers; install them one at a time.
   depends_on = [helm_release.kserve_crd]
@@ -281,12 +263,10 @@ resource "helm_release" "runtime_configs" {
   version    = local.chart_versions.kserve
   namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/kserve-runtime-configs.yaml")]
 
@@ -317,13 +297,11 @@ resource "helm_release" "kserve_llmisvc" {
   version    = local.chart_versions.kserve
   namespace  = kubernetes_namespace_v1.kserve.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/kserve-llmisvc.yaml")]
 
@@ -337,12 +315,10 @@ resource "helm_release" "kserve_runtimes" {
   chart     = "${path.module}/charts/kserve-runtimes"
   namespace = kubernetes_namespace_v1.kserve.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   # The provider does not notice edits to a local chart's files. Values passed
   # explicitly show up in the plan; for a template change, bump the chart version.
@@ -369,13 +345,11 @@ resource "helm_release" "argo_cd" {
   version    = local.chart_versions.argo_cd
   namespace  = kubernetes_namespace_v1.argo_cd.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  wait_for_jobs    = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  wait_for_jobs   = true
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [file("${path.module}/values/argo-cd.yaml")]
 
@@ -422,12 +396,10 @@ resource "helm_release" "applications" {
   chart     = "${path.module}/charts/argo-cd-apps"
   namespace = kubernetes_namespace_v1.argo_cd.metadata[0].name
 
-  create_namespace = false
-  wait             = true
-  atomic           = true
-  cleanup_on_fail  = true
-  max_history      = 5
-  timeout          = local.helm_timeout
+  atomic          = true
+  cleanup_on_fail = true
+  max_history     = 5
+  timeout         = local.helm_timeout
 
   values = [
     yamlencode({

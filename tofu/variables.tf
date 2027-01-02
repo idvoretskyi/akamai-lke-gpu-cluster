@@ -44,14 +44,14 @@ variable "merge_kubeconfig" {
 # Both pools are fixed-size (no autoscaling), so cost is predictable.
 
 variable "gpu_node_type" {
-  description = "Instance type of the GPU node. The default is the cheapest Linode GPU: NVIDIA RTX 4000 Ada x1 Small, 20 GB vRAM, 16 GB host RAM (~$0.52/hr). The default model should fit in its vRAM. g2-gpu-rtx4000a1-m is the same GPU with 32 GB host RAM (~$0.67/hr)."
+  description = "GPU node type. The default has one RTX 4000 Ada (20 GB VRAM) and 16 GB host RAM."
   type        = string
   default     = "g2-gpu-rtx4000a1-s"
   # List GPU plans: linode-cli linodes types --json | jq '.[] | select(.class=="gpu")'
 }
 
 variable "gpu_enabled" {
-  description = "Whether the GPU pool exists. Set to false to stop paying for the GPU (~$380/month) while keeping the cluster and platform; the model stays Pending until it is true again (scripts/gpu-up.sh, scripts/gpu-down.sh)."
+  description = "Whether the GPU pool exists; the model stays Pending when it is disabled."
   type        = bool
   default     = true
 }
@@ -62,13 +62,13 @@ variable "gpu_node_count" {
   default     = 1
 
   validation {
-    condition     = var.gpu_node_count >= 1
-    error_message = "gpu_node_count must be at least 1."
+    condition     = var.gpu_node_count >= 1 && floor(var.gpu_node_count) == var.gpu_node_count
+    error_message = "gpu_node_count must be a positive whole number."
   }
 }
 
 variable "system_node_type" {
-  description = "Instance type of the system node, which hosts the whole platform (monitoring, cert-manager, Envoy Gateway, KServe, Argo CD). g6-standard-4 (8 GB, ~$48/month); g6-standard-2 (4 GB) is too small."
+  description = "System node type. The platform needs at least the 8 GB RAM of g6-standard-4."
   type        = string
   default     = "g6-standard-4"
 
@@ -143,7 +143,7 @@ variable "model_s3_secret_key" {
 }
 
 variable "monitoring_storage_class" {
-  description = "StorageClass for the Prometheus and Grafana volumes. linode-block-storage deletes the Linode volumes with the cluster. Clusters created before the KServe rebuild use linode-block-storage-retain, and a PVC's class is immutable, so set that value to upgrade them in place (see docs/operations.md)."
+  description = "Monitoring StorageClass. Retained volumes continue billing; PVC storage classes are immutable."
   type        = string
   default     = "linode-block-storage"
 

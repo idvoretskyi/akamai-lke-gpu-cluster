@@ -10,15 +10,12 @@
 # Usage: scripts/gpu-test.sh
 set -euo pipefail
 
-POD=gpu-test
-trap 'kubectl delete pod "$POD" --ignore-not-found --wait=false >/dev/null' EXIT
-
-kubectl delete pod "$POD" --ignore-not-found >/dev/null
-kubectl apply -f - <<YAML
+# Let Kubernetes choose a unique name; never delete someone else's test pod.
+POD=$(kubectl create -f - -o name <<'YAML'
 apiVersion: v1
 kind: Pod
 metadata:
-  name: $POD
+  generateName: gpu-test-
 spec:
   restartPolicy: Never
   nodeSelector:
@@ -35,11 +32,13 @@ spec:
         limits:
           nvidia.com/gpu: "1"
 YAML
+)
+trap 'kubectl delete "$POD" --ignore-not-found --wait=false >/dev/null' EXIT
 
-if ! kubectl wait "pod/$POD" --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s; then
+if ! kubectl wait "$POD" --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s; then
   echo >&2
   echo "The pod did not finish. If it was rejected or is Pending, the GPU is probably taken by the model:" >&2
-  kubectl describe pod "$POD" | sed -n '/^Events:/,$p' >&2
+  kubectl describe "$POD" | sed -n '/^Events:/,$p' >&2
   exit 1
 fi
-kubectl logs "pod/$POD"
+kubectl logs "$POD"

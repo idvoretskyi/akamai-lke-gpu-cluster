@@ -7,7 +7,7 @@ start_port_forward() { # start_port_forward <namespace> <resource> <remote-port>
   port_forward_log=$(mktemp)
   kubectl port-forward -n "$1" "$2" ":$3" >"$port_forward_log" 2>&1 &
   port_forward_pid=$!
-  trap 'kill "$port_forward_pid" 2>/dev/null || true; rm -f "$port_forward_log"' EXIT
+  trap 'kill "$port_forward_pid" 2>/dev/null || true; wait "$port_forward_pid" 2>/dev/null || true; rm -f "$port_forward_log"' EXIT
 
   port=
   for _ in {1..60}; do

@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -118,7 +117,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Run offline tests
-        run: bash scripts/tests/lib-test.sh
+        run: |
+          for test in scripts/tests/*-test.sh; do bash "$test"; done
 
   markdownlint:
     name: Markdown lint
