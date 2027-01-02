@@ -102,7 +102,7 @@ variable "gateway_service_type" {
 }
 
 variable "grafana_admin_password" {
-  description = "Admin password for Grafana (reached with kubectl port-forward). Required. Only used when Grafana's volume is first created (see README 'Upgrading an existing cluster')."
+  description = "Admin password for Grafana (reached with kubectl port-forward). Required. Only used when Grafana's volume is first created (see docs/operations.md)."
   type        = string
   sensitive   = true
 
@@ -143,7 +143,7 @@ variable "model_s3_secret_key" {
 }
 
 variable "monitoring_storage_class" {
-  description = "StorageClass for the Prometheus and Grafana volumes. linode-block-storage deletes the Linode volumes with the cluster. Clusters created before the KServe rebuild use linode-block-storage-retain, and a PVC's class is immutable, so set that value to upgrade them in place (see README 'Upgrading an existing cluster')."
+  description = "StorageClass for the Prometheus and Grafana volumes. linode-block-storage deletes the Linode volumes with the cluster. Clusters created before the KServe rebuild use linode-block-storage-retain, and a PVC's class is immutable, so set that value to upgrade them in place (see docs/operations.md)."
   type        = string
   default     = "linode-block-storage"
 

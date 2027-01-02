@@ -8,13 +8,10 @@ set -euo pipefail
 
 timeout="${1:-4h}"
 
+# shellcheck source=scripts/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$(dirname "${BASH_SOURCE[0]}")/../tofu"
-vars_file=tofu.auto.tfvars
-if [[ -f "$vars_file" ]] && grep -qE '^[[:space:]]*gpu_enabled[[:space:]]*=' "$vars_file"; then
-  sed -i -E 's/^([[:space:]]*gpu_enabled[[:space:]]*=[[:space:]]*)[^#\/]*([[:space:]]+(#.*|\/\/.*))?$/\1true\2/' "$vars_file"
-else
-  printf '\ngpu_enabled = true\n' >> "$vars_file"
-fi
+set_gpu_enabled true
 # Targeted: only the pool changes, and this skips fetching every Helm chart.
 tofu apply -auto-approve \
   -target=linode_lke_cluster.gpu_cluster \

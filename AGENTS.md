@@ -63,8 +63,7 @@ and `gitops/` are the source of truth.
   `tofu apply`). There are no suspend/resume scripts. Monitoring volumes use
   `monitoring_storage_class` = `linode-block-storage` (deleted with the PVC),
   so destroy leaves no volumes. A PVC's class is immutable: clusters created
-  with the old `-retain` default must set that value or be recreated (README
-  "Upgrading an existing cluster"). The variable only accepts
+  with the old `-retain` default must set that value or be recreated. The variable only accepts
   `linode-block-storage` or `linode-block-storage-retain`.
 - Two fixed-size pools (`system`, `gpu`); autoscaling is intentionally disabled.
   `gpu_enabled = false` removes the GPU pool (`scripts/gpu-down.sh`); the model
@@ -165,8 +164,6 @@ and `gitops/` are the source of truth.
   with representative input.
 - Every Helm release is `atomic = true`; timeouts are `local.helm_timeout`
   (600 s; the monitoring stack 900 s).
-- `moved.tf` maps the old `module.*` addresses to the flat ones for states created
-  before the refactor. Leave it until you are sure no such state remains.
 
 ## Conventions
 

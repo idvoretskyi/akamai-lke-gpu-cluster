@@ -46,7 +46,7 @@ spec:
         name: gguf
       runtime: kserve-llamacpp-cuda
       # Appended to the runtime's default args (64k context, automatic vRAM fit).
-      # Tuning notes and how to measure: README "Performance tuning".
+      # Tuning notes and how to measure: docs/operations.md.
       args:
         - -hf
         - unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q4_K_XL

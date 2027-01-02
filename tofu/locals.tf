@@ -63,9 +63,9 @@ locals {
 #
 # Both pools carry `nodepool.lke/role`, so workloads pin to a pool with a
 # nodeSelector (the values/*.yaml files pin the platform to "system"). The GPU
-# pool is also tainted, so only GPU workloads (and the GPU Operator's operands,
-# which tolerate it) land there; a model server needs the same toleration, a
-# `nodepool.lke/role: gpu` selector and an `nvidia.com/gpu` limit.
+# pool is also tainted, so only workloads with the matching toleration land
+# there; a model server also needs a `nodepool.lke/role: gpu` selector and an
+# `nvidia.com/gpu` limit.
 locals {
   node_role_label_key = "nodepool.lke/role"
   system_node_labels  = { (local.node_role_label_key) = "system" }
