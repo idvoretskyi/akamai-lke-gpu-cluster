@@ -81,7 +81,7 @@ output "next_steps" {
 
     The model (${local.inference_service}) is deployed by Argo CD from ${var.gitops_repo_url}
     (${local.gitops_path} @ ${var.gitops_target_revision}). Its first start pulls ~7 GB of
-    image and ~32 GB of weights from Hugging Face, which can take over an hour.
+    image and ~18 GB of weights from Hugging Face, which can take over an hour.
 
     From this directory (tofu/):
     ../scripts/status.sh          # is everything healthy?

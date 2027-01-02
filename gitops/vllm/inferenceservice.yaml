@@ -1,19 +1,20 @@
-# Qwen4-35B-A3B served by llama-server (llama.cpp CUDA) through the custom
-# ClusterServingRuntime kserve-llamacpp-cuda (tofu/charts/kserve-runtimes).
-# Synced by the Argo CD Application "vllm" (see helm_release.applications in
-# tofu/platform.tf).
+# The coding model: Muse Glimmer 1.5 30B, served by llama-server (llama.cpp CUDA)
+# through the custom ClusterServingRuntime kserve-llamacpp-cuda
+# (tofu/charts/kserve-runtimes). Synced by the Argo CD Application "vllm" (see
+# helm_release.applications in tofu/platform.tf).
 #
-# Fit on g2-gpu-rtx4000a1-s (20 GB vRAM, 16 GB host RAM): llama-server puts as many
-# of the UD-Q3_K_XL weights in vRAM as fit and leaves the remaining experts in host
-# RAM; the ~11.5 GB n-gram table stays off the GPU and is mmap'd from the node's
-# local SSD (hostPath below), paged by the Linux page cache. Weights are
-# re-downloaded when the GPU node is replaced.
+# The name "coder" stays the same when the model changes, so scripts and clients
+# keep working. To switch to Qwen4, see "Swapping the model" in README.md here.
+#
+# Fit on g2-gpu-rtx4000a1-s (20 GB vRAM): weights (15.7 GB), drafter (1.9 GB) and
+# a 64k context should all go on the GPU. Weights are cached on the node's local SSD
+# (hostPath below) and downloaded again when the GPU node is replaced.
 #
 # Metrics: podmonitor.yaml. Served at /v1/... without authentication, so keep it private (README).
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
 metadata:
-  name: qwen4-35b-a3b
+  name: coder
   annotations:
     serving.kserve.io/deploymentMode: Standard
 spec:
@@ -24,7 +25,7 @@ spec:
     deploymentStrategy:
       type: Recreate
     labels:
-      app.kubernetes.io/name: qwen4-35b-a3b
+      app.kubernetes.io/name: coder
     annotations:
       prometheus.io/scrape: "true"
       prometheus.io/path: /metrics
@@ -48,23 +49,34 @@ spec:
       # Tuning notes and how to measure: README "Performance tuning".
       args:
         - -hf
-        - unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL
+        - unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q4_K_XL
         - --alias
-        - qwen4-35b-a3b
-        # Images are processed on the CPU: slower, but leaves vRAM to the model.
-        - --no-mmproj-offload
+        - coder
+        # Text only: image input is untested together with the drafter.
+        - --no-mmproj
         # Saved prompts in host RAM. The 8 GiB default does not fit the 12Gi limit.
         - --cache-ram
         - "2048"
         # The CPU limit below; the default counts all cores of the node.
         - --threads
         - "3"
-        # Speculative decoding with the DFlash2 drafter (~0.25 GB download). Untested
-        # here: measure with scripts/bench.sh before and after enabling it.
-        # - --spec-type
-        # - draft-dflash2
-        # - --spec-draft-n-max
-        # - "7"
+        # Speculative decoding: a small drafter from the same repository guesses the
+        # next tokens and the model checks them. This model is slow without it.
+        - --spec-type
+        - draft-dflash2
+        - --spec-draft-n-max
+        - "7"
+        # low, medium, high or xhigh (the model's default, slowest). Clients can
+        # override it per request with "reasoning_effort".
+        - --reasoning-effort
+        - high
+        # The model's recommended sampling.
+        - --temp
+        - "1.0"
+        - --top-p
+        - "0.95"
+        - --top-k
+        - "64"
       env:
         - name: HF_HOME
           value: /root/.cache/huggingface
@@ -80,8 +92,8 @@ spec:
           cpu: "3"
           memory: 12Gi
           nvidia.com/gpu: "1"
-      # First start downloads ~31 GB (19.4 GB weights + 11.5 GB n-gram table) from
-      # Hugging Face, which can be slow (a few MB/s): allow 4 hours.
+      # First start downloads ~18 GB from Hugging Face, which can be slow (a few
+      # MB/s). 4 hours also covers the larger Qwen4 (~31 GB).
       startupProbe:
         httpGet:
           path: /health

@@ -4,10 +4,10 @@
 # One request at a time; run it on an otherwise idle model.
 #
 # Usage:   scripts/bench.sh
-# Env:     MODEL=qwen4-35b-a3b  NAMESPACE=vllm
+# Env:     MODEL=coder  NAMESPACE=vllm
 set -euo pipefail
 
-MODEL="${MODEL:-qwen4-35b-a3b}"
+MODEL="${MODEL:-coder}"
 NAMESPACE="${NAMESPACE:-vllm}"
 DEPLOY="deploy/$MODEL-predictor"
 

@@ -3,11 +3,11 @@
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: qwen4-llamacpp
+  name: llama-server
 spec:
   selector:
     matchLabels:
-      app.kubernetes.io/name: qwen4-35b-a3b
+      app.kubernetes.io/name: coder
   podMetricsEndpoints:
     - targetPort: 8080
       path: /metrics

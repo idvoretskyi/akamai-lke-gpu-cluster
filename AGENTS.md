@@ -43,7 +43,7 @@ and `gitops/` are the source of truth.
   to skip (CI / externally managed kubeconfig).
 - `tofu apply` does **not** wait for the model. Argo CD syncs the
   InferenceService afterwards; its first start pulls the llama.cpp image and
-  ~32 GB of GGUF from Hugging Face (can take hours). Check with `kubectl get isvc -n vllm`.
+  ~18 GB of GGUF from Hugging Face (can take hours). Check with `kubectl get isvc -n vllm`.
 - Argo CD syncs `gitops_path` from `gitops_repo_url` at
   `gitops_target_revision` (default `main`), anonymously. Changes to `gitops/`
   only reach the cluster once pushed; to test a branch, set
@@ -90,14 +90,15 @@ and `gitops/` are the source of truth.
   `ClusterServingRuntime` `kserve-llamacpp-cuda` (llama-server CUDA; chart
   `tofu/charts/kserve-runtimes`, installed by `helm_release.kserve_runtimes`).
   Weights are pulled with `-hf` into a `hostPath` on the GPU node (lost on node
-  replacement); its n-gram table is mmap'd (16 GB host RAM, 12Gi pod limit).
+  replacement). It is named `coder` whatever model it serves; scripts, the
+  PodMonitor, `locals.tf` and the OpenCode example rely on that name.
   The route is host-based: `<name>-<namespace>.kserve.local`.
 - The Kubernetes API is protected by the control plane ACL in `cluster.tf`, not by
   the Cloud Firewall, which only covers the nodes.
 - vRAM placement is left to llama-server's `--fit` (runtime template). It gives
   up, and the model may then not fit, if `-ngl`, `-ot`,
-  `--cpu-moe` or `--n-cpu-moe` is set anywhere. `--lazy-mode on` already keeps the
-  n-gram table off the GPU.
+  `--cpu-moe` or `--n-cpu-moe` is set anywhere. `--lazy-mode on` already keeps
+  Qwen4's n-gram table off the GPU.
 - Bump `version` in `tofu/charts/kserve-runtimes/Chart.yaml` when its template
   changes, or Helm does not upgrade the release.
 - Keep the llama.cpp image pinned to a dated tag (`server-cuda-bNNNN`, published

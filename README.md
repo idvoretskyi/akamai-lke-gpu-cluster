@@ -20,9 +20,9 @@ are done.
  you ── kubectl ──────►│ system pool (g6-standard-4)          GPU pool (RTX 4000 Ada) │
    port-forward        │                                      taint nvidia.com/gpu    │
                        │  Envoy Gateway ── Gateway ─HTTPRoute─► InferenceService    │
-                       │  (Gateway API)   kserve-ingress-       "qwen4-35b-a3b"       │
+                       │  (Gateway API)   kserve-ingress-       "coder"               │
                        │                  gateway               llama-server (CUDA),  │
-                       │                                         Qwen4 UD-Q3_K_XL GGUF│
+                       │                                         Muse Glimmer 1.5 GGUF│
                        │  KServe controllers (Standard mode) ─► Deployment/Service    │
                        │  cert-manager (KServe + HAMi webhook TLS)                    │
                        │  Argo CD ◄── gitops/vllm in Git                              │
@@ -38,7 +38,7 @@ are done.
 | Ingress | [Envoy Gateway](https://gateway.envoyproxy.io/) + Gateway API | CNCF (Envoy) / Kubernetes SIG | OpenTofu |
 | Serving | [KServe](https://kserve.github.io/website/) Standard mode (`InferenceService` and `LLMInferenceService`) + [cert-manager](https://cert-manager.io/) | CNCF incubating / graduated | OpenTofu |
 | Inference engine | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` (CUDA) via the custom `ClusterServingRuntime` `kserve-llamacpp-cuda` ([`tofu/charts/kserve-runtimes`](tofu/charts/kserve-runtimes/)) | ggml-org | KServe |
-| Model | `InferenceService` `qwen4-35b-a3b` serving `unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL` | | **Argo CD** (`gitops/vllm`) |
+| Model | `InferenceService` `coder` serving `unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q4_K_XL` | | **Argo CD** (`gitops/vllm`) |
 | GitOps | [Argo CD](https://argo-cd.readthedocs.io/) | CNCF graduated | OpenTofu |
 | Observability | [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts), [Metrics Server](https://github.com/kubernetes-sigs/metrics-server) | CNCF / Kubernetes SIG | OpenTofu |
 
@@ -52,23 +52,20 @@ the model is a Git commit, not a `tofu apply`.
   `LLMInferenceService` becomes a plain Deployment and Service, plus an
   `HTTPRoute` on the shared `kserve-ingress-gateway`. This is KServe's
   recommended mode for generative workloads.
-- **llama-server instead of vLLM.** On one 20 GB RTX 4000 Ada, GGUF quantisation
-  (`UD-Q3_K_XL`) is what lets a 35B-A3B model run at all, and llama.cpp can keep
-  the large per-layer token embedding (n-gram) table in host RAM
-  (`--load-mode mmap`, `--lazy-mode on`, no
-  `--mlock`), which vLLM cannot. vLLM FP8 is the better choice when scaling to
-  2x+ RTX 4000 Ada or an RTX PRO 6000. The `kserve-llmisvc-*` charts stay
-  installed (unused), so switching back to an `LLMInferenceService` is a
-  change in `gitops/vllm/` only.
-- **How Qwen4 fits `g2-gpu-rtx4000a1-s`** (20 GB vRAM, 16 GB host RAM). The
-  `UD-Q3_K_XL` weights (19.4 GB file) go on the GPU as far as they fit:
-  `--fit` measures the free vRAM at startup and leaves the remaining MoE experts
-  in host RAM. The ~11.5 GB n-gram table (second file) is memory-mapped from the
-  node's local SSD (`hostPath` `/var/lib/model-cache`, mounted at
-  `/root/.cache/huggingface`, also `HF_HOME`) and paged in by the Linux page cache, so the pod needs only
-  4Gi requested / 12Gi limit. The first start downloads ~32 GB from Hugging Face and can take
-  well over an hour when Hugging Face throttles (a single stream was ~2 MB/s; parallel ranged `curl`s inside the pod were far faster); the cache survives pod restarts, but is lost when the GPU
-  node is replaced (`gpu-down.sh`/`gpu-up.sh`, `tofu destroy`).
+- **llama-server instead of vLLM.** This cluster serves one person on one 20 GB
+  card. llama.cpp runs compact GGUF builds well there, and can keep part of a model
+  in host RAM when it doesn't fit (Qwen4 needs that). vLLM is the better choice for
+  many concurrent users on 2x+ RTX 4000 Ada or an RTX PRO 6000. The
+  `kserve-llmisvc-*` charts stay installed (unused), so switching back to an
+  `LLMInferenceService` is a change in `gitops/vllm/` only.
+- **How the model fits `g2-gpu-rtx4000a1-s`** (20 GB vRAM, 16 GB host RAM). The
+  weights (15.7 GB), the drafter (1.9 GB) and a 64k context (~0.5 GB) should all go on
+  the GPU; `--fit` checks the free vRAM at startup. Files are cached on the node's
+  local SSD (`hostPath` `/var/lib/model-cache`). The first start downloads ~18 GB
+  from Hugging Face and can take hours when it throttles (a single stream
+  was ~2 MB/s; parallel ranged `curl`s inside the pod were far faster). The cache
+  survives pod restarts, but is lost when the GPU node is replaced
+  (`gpu-down.sh`/`gpu-up.sh`, `tofu destroy`).
 - **GPU layer.** HAMi advertises the card and schedules GPU pods. It runs with
   `deviceSplitCount: 1` (whole card); raise it to share the GPU.
 - **Private by default.** The Envoy proxy behind the Gateway is a ClusterIP
@@ -79,13 +76,13 @@ the model is a Git commit, not a `tofu apply`.
 kubectl port-forward -n envoy-gateway-system \
   "$(kubectl get svc -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=kserve-ingress-gateway -o name)" 8080:80 &
 curl -s http://localhost:8080/v1/chat/completions \
-  -H 'Host: qwen4-35b-a3b-vllm.kserve.local' -H 'Content-Type: application/json' \
-  -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Hello"}]}'
-curl -s http://localhost:8080/metrics -H 'Host: qwen4-35b-a3b-vllm.kserve.local'
+  -H 'Host: coder-vllm.kserve.local' -H 'Content-Type: application/json' \
+  -d '{"model":"coder","messages":[{"role":"user","content":"Hello"}]}'
+curl -s http://localhost:8080/metrics -H 'Host: coder-vllm.kserve.local'
 ```
 
 An earlier measurement (`de-fra-2`, 19 Oct 2026, KServe v0.21.0 with the llm-d
-CUDA image, so a previous model on vLLM, not Qwen4): a single stream decoded
+CUDA image, so an older model on vLLM): a single stream decoded
 ~33 tokens/s (293 tokens in 8.8 s, through the Gateway).
 
 ## Quick start
@@ -103,7 +100,7 @@ tofu apply
 That is the whole install: about 15-20 minutes for the cluster and platform.
 OpenTofu loads `tofu.auto.tfvars` by itself, so there is no `-var-file`, and
 your kubeconfig is merged into `~/.kube/config` for you. Argo CD then deploys
-the model; its first start pulls ~7 GB of image and ~32 GB of weights, which can
+the model; its first start pulls ~7 GB of image and ~18 GB of weights, which can
 take over an hour. Then, from the repository root:
 
 ```bash
@@ -126,7 +123,7 @@ They are plain bash around `kubectl`, `curl` and `jq`; read them, they are short
 The endpoint is OpenAI-compatible. `chat.sh` opens a throwaway port-forward for
 one request; for your own client, keep one open with `scripts/ui.sh model` and
 use base URL `http://localhost:8080/v1`,
-model `qwen4-35b-a3b` and any API key.
+model `coder` and any API key.
 
 ## Using the model from your tools
 
@@ -146,12 +143,19 @@ available, but only if you select them.
 
 ## Performance tuning
 
-The settings aim for the most speed on the smallest GPU plan. They follow from
-llama.cpp's code and published measurements. On this cluster (`de-fra-2`,
-26 Dec 2026) they decoded 69-74 tokens/s and read an 8.6k or 41k-token prompt at
-about 2,950 tokens/s, with 19.1 GB of vRAM in use. The previous setup
-(`UD-IQ4_XS`, 32k context) decoded 34-37 tokens/s. The settings were not measured
-one by one, so measure before and after changing any:
+Two models suit this card. The default favours answer quality, the alternative speed:
+
+| | Muse Glimmer 1.5 30B (default) | Qwen4-35B-A3B |
+|---|---|---|
+| Build | `UD-Q4_K_XL`, 15.7 GB | `UD-Q3_K_XL`, 19.4 GB + 11.5 GB n-gram table |
+| DeepSWE (full-precision model, published) | 74.1 | 63.0 |
+| Output tokens per benchmark task (published) | 66K | 205K |
+| Output on this cluster | not measured yet | 69-74 tokens/s |
+| Prompt reading on this cluster | not measured yet | ~2,950 tokens/s |
+
+Qwen4 was measured on 26 Dec 2026 in `de-fra-2` with llama.cpp `b13409`. Glimmer
+writes each token more slowly, but needs fewer of them, so compare whole tasks and not
+only tokens/s. [`gitops/vllm/README.md`](gitops/vllm/README.md) shows how to switch.
 
 ```bash
 scripts/bench.sh   # decode speed, prompt speed, vRAM and host memory in use
@@ -159,20 +163,16 @@ scripts/bench.sh   # decode speed, prompt speed, vRAM and host memory in use
 
 | Setting | Why |
 |---|---|
-| `UD-Q3_K_XL` | Smaller than `UD-IQ4_XS`, so more experts stay on the GPU. JetBrains [picked it out of 67 builds](https://blog.jetbrains.com/junie/2026/12/qwen4-35b-junie-local/) and saw no loss against the full-precision model in its 100-task coding benchmark |
-| `--fit on`, 512 MiB reserve | Picks the GPU/CPU split at startup, so it also adapts to another GPU, context size or model |
-| 64k context, 8-bit KV cache | Cheap on this model, because only 10 layers keep a KV cache: ~0.65 GiB for 64k, ~1.3 GiB for 128k |
-| `--no-mmproj-offload` | Image input stays available but runs on the CPU |
+| `UD-Q4_K_XL` | Made from Meta's own 4-bit-aware version of the model, and leaves room for the drafter and context |
+| `--spec-type draft-dflash2` | The drafter speeds up generation, most of all for code. Set `--spec-draft-n-max` lower if `bench.sh` shows no gain |
+| `--reasoning-effort high` | One step below the model's default, `xhigh`. `medium` answers sooner |
+| `--fit on`, 512 MiB reserve | Checks what fits at startup, so it also adapts to another GPU, context size or model |
+| 64k context, 8-bit KV cache | Cheap on this model: ~0.5 GB for 64k |
+| `--no-mmproj` | No image input. It is untested together with the drafter |
 | `--cache-ram 2048` | Keeps saved prompts from filling the pod's memory limit |
 
-Worth trying next, one at a time, with `scripts/bench.sh` before and after:
-
-- **Speculative decoding.** Uncomment the `draft-dflash2` lines in
-  `gitops/vllm/inferenceservice.yaml`. It can speed up code generation a lot, but
-  the drafter takes vRAM from the experts.
-- **Expert cache.** If many experts end up in host RAM, add `--moe-cache-mib 1024`:
-  it keeps the busiest ones on the GPU. It is not worth its vRAM when only a layer
-  or two is left out.
+After a change, check in the output of `scripts/bench.sh` that all layers are on the
+GPU. This model becomes very slow if some are not.
 
 ## Changing the model (GitOps)
 
@@ -244,8 +244,9 @@ API open to the whole internet.
 ### GPU node size
 
 `g2-gpu-rtx4000a1-m` is the same GPU with 8 vCPUs and 32 GB RAM instead of 4 and
-16 GB, for ~$489/month instead of ~$380. Part of the model runs from host RAM, so
-the extra memory avoids disk reads. To use it, set `gpu_node_type`, and raise the
+16 GB, for ~$489/month instead of ~$380. It should not help the default model, which
+fits on the GPU. Qwen4 runs partly from host RAM, so there the extra memory avoids
+disk reads. To use it, set `gpu_node_type`, and raise the
 pod's memory limit in `gitops/vllm/inferenceservice.yaml` (for example to
 `28Gi`): the page cache counts towards that limit. Changing the type replaces
 the GPU node.
@@ -284,7 +285,7 @@ survive pod restarts but not node replacement.
 ### Model weights in Object Storage
 
 By default, the model downloads from Hugging Face (`-hf
-unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL` in
+unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q4_K_XL` in
 `gitops/vllm/inferenceservice.yaml`), so no Object Storage bucket or S3 keys
 are required.
 
@@ -306,18 +307,20 @@ linode-cli object-storage keys-create --label weights-ro \
   --bucket_access.permissions read_only    # for the cluster
 ```
 
-Upload the files from `unsloth/Qwen4-35B-A3B-GGUF` under a prefix such as
-`Qwen4-35B-A3B-GGUF/` with any S3 client (endpoint
+Upload the weights and the `dflash-` drafter from
+`unsloth/Muse-Glimmer-1.5-30B-GGUF` under a prefix such as
+`Muse-Glimmer-1.5-30B-GGUF/` with any S3 client (endpoint
 `https://de-fra-1.linodeobjects.com`; with boto3 set
 `request_checksum_calculation="when_required"`).
 
 Then in `gitops/vllm/inferenceservice.yaml`:
 
 - set `spec.predictor.model.storageUri` to
-  `s3://my-lke-model-weights-a1b2c3/Qwen4-35B-A3B-GGUF`
+  `s3://my-lke-model-weights-a1b2c3/Muse-Glimmer-1.5-30B-GGUF`
 - replace the `-hf ...` argument with `-m` and the GGUF file path under
   `/mnt/models` (for example
-  `/mnt/models/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf`)
+  `/mnt/models/Muse-Glimmer-1.5-30B-GGUF/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf`),
+  and add `--spec-draft-model` with the path of the drafter
 
 Put the read-only key in `tofu.auto.tfvars` as `model_s3_access_key` /
 `model_s3_secret_key`; OpenTofu turns it into the Secret `vllm/model-s3`.
@@ -374,12 +377,19 @@ done
      runtime first, then the model. After merging, set it back to `main` and
      apply again before deleting the branch. If the change is already in `main`,
      run `tofu apply` right away; the model may fail to start until then.
-   - The model restarts and downloads the new build: ~31 GB, or ~19 GB if the
-     node already has `UD-IQ4_XS`, which shares the n-gram table file.
    - Grafana keeps the password stored in its volume. Change it there with
      `kubectl exec -n monitoring deploy/kube-prometheus-stack-grafana -c grafana --
      grafana cli admin reset-admin-password <new password>`.
-4. **Retained volumes keep billing** after their PVC is gone: Ollama's 50 Gi
+4. **Model renamed to `coder`.** The InferenceService was `qwen4-35b-a3b` and now
+   serves Muse Glimmer 1.5 on a newer llama.cpp. Run `tofu apply` for the new
+   runtime, as in step 3.
+   - Use the model name `coder` in your own clients.
+   - Argo CD removes the old model and creates the new one. Until the old pod has
+     released the GPU, new pods can fail with `UnexpectedAdmissionError` and are
+     replaced automatically. Clear the failed ones with
+     `kubectl delete pod -n vllm --field-selector status.phase=Failed`.
+   - The first start downloads ~18 GB. Qwen4's files stay in the node's cache.
+5. **Retained volumes keep billing** after their PVC is gone: Ollama's 50 Gi
    model volume (~$5/month), and the old monitoring volumes after a recreate.
    Delete the detached ones once you no longer need the data:
 
