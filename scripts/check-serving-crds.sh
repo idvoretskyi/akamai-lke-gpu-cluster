@@ -13,7 +13,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # Refuse to inspect one cluster and then apply or destroy a different one.
 # Only the server URL leaves this pipeline; the state kubeconfig contains secrets.
 if ! state_server=$(
-  cd "$root/tofu"
+  cd "$root/tofu" || exit 1
   tofu show -json | jq -er '
     .values.root_module.resources[] | select(.address == "linode_lke_cluster.gpu_cluster") | .values.kubeconfig' |
     base64 -d | kubectl config view --kubeconfig=/dev/stdin -o jsonpath='{.clusters[0].cluster.server}'

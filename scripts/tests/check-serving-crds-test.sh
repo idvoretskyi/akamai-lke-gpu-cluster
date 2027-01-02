@@ -82,6 +82,12 @@ if MOCK_MISMATCH=1 bash "$preflight" test-context > /dev/null 2>&1; then
   echo 'preflight accepted a mismatched Kubernetes context' >&2; exit 1
 fi
 [[ ! -s "$tmp/helm.log" ]]
+mv "$tmp/project/tofu" "$tmp/project/tofu-moved"
+if bash "$preflight" test-context > /dev/null 2>&1; then
+  echo 'preflight accepted a missing OpenTofu directory' >&2; exit 1
+fi
+[[ ! -s "$tmp/helm.log" ]]
+mv "$tmp/project/tofu-moved" "$tmp/project/tofu"
 if MOCK_DELETE_HOOK=kserve-llmisvc bash "$preflight" test-context > /dev/null 2>&1; then
   echo 'preflight accepted a delete hook' >&2; exit 1
 fi
