@@ -102,30 +102,12 @@ and `gitops/` are the source of truth.
   changes, or Helm does not upgrade the release.
 - Keep the llama.cpp image pinned to a dated tag (`server-cuda-bNNNN`, published
   daily, not for every llama.cpp release).
-- The unused `LLMInferenceService` path (v1alpha2, llm-d) is kept installed: the controller
-  runs upstream vLLM from the `ghcr.io/llm-d/llm-d-cuda` image that KServe's
-  `LLMInferenceServiceConfig` presets pin, so no runtime or image is set here.
-  vLLM flags go in the `VLLM_ADDITIONAL_ARGS` env var. Its CRDs and controller
-  are the `kserve-llmisvc-*` charts, same version as `chart_versions.kserve`
-  (`kserve-runtime-configs` installs the LLMInferenceServiceConfig presets; `kserve-llmisvc-resources` runs with `createSharedResources: false`, the rest
-  comes from `kserve-resources`). The route is `/<namespace>/<name>/v1/...` on
-  the Gateway. Without a `router.scheduler` there is no llm-d endpoint picker
-  (it needs the Gateway API Inference Extension wired into Envoy Gateway).
-  Keep `<ver>` of the storage-initializer image in `gitops/vllm/README.md` in
-  step with `chart_versions.kserve`.
-- Destroy order matters: `helm_release.applications` depends on KServe (via
-  `helm_release.kserve_llmisvc`) so the `vllm` Application (with Argo CD's resources
-  finalizer) and its LLMInferenceService are deleted while KServe still runs.
-  `runtime_configs` must be destroyed after `kserve_llmisvc` (its webhook
-  refuses to delete the well-known configs), but then no controller removes its
-  finalizers, so `terraform_data.llmisvc_config_guard` strips them on destroy
-  (`scripts/strip-llmisvc-finalizers.sh`).
-- The model weights are read from an Object Storage bucket (`s3://` in
-  `gitops/vllm/inferenceservice.yaml` if an `s3://` storageUri is used), created outside OpenTofu so
-  `tofu destroy` keeps them. OpenTofu owns the `vllm` namespace and the Secret
-  `model-s3` (KServe's `serving.kserve.io/s3-*` annotations); the pod uses the
-  ServiceAccount `model` from `gitops/vllm/`. Keys live in the git-ignored
-  `tofu.auto.tfvars`.
+- Only the `InferenceService` serving path is installed. Removing the old
+  `LLMInferenceService` releases from an existing cluster requires the ordered
+  procedure in `docs/remove-unused-serving.md` before applying this version.
+- Destroy order matters: `helm_release.applications` depends on the KServe
+  runtime so the Argo CD Application (with its resources finalizer) and the model
+  are deleted while KServe still runs. OpenTofu owns the `vllm` namespace.
 - `scripts/gpu-up.sh` deletes the Pending model pod once the GPU is advertised:
   HAMi's scheduler rejects it before the device plugin registers, and the
   scheduler then backs off ~5 min.
